@@ -1,12 +1,15 @@
 package com.sugarbridge.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.sugarbridge.app.debug.sharedLog
 import com.sugarbridge.app.glucose.GlucoseUnit
 import com.sugarbridge.app.glucose.Reading
 import com.sugarbridge.app.health.HealthConnectState
@@ -16,6 +19,7 @@ import com.sugarbridge.app.health.healthConnectState
 import com.sugarbridge.app.health.insertReadings
 import com.sugarbridge.app.libreview.HistoryStore
 import com.sugarbridge.app.libreview.MergeMode
+import com.sugarbridge.app.libreview.SavedHistory
 import com.sugarbridge.app.settings.SettingsStore
 import com.sugarbridge.app.sync.SyncStore
 import org.junit.After
@@ -29,10 +33,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -99,10 +105,10 @@ class HistoryRestoreTest {
         HistoryStore.legacyFile(context).writeText(first)
         context.getSharedPreferences("history", Context.MODE_PRIVATE).edit().putString("source", "LibreView").commit()
         withViewModel { _, vm ->
-            assertTrue("the history didn't come back", waitFor { vm.history.loaded })
-            assertEquals(3, vm.history.readings.size)
-            assertEquals("LibreView", vm.history.source)
-            assertFalse("a restored history waits on the start page", vm.historyOpen)
+            assertTrue("the history didn't come back", waitFor { vm.history.shown.loaded })
+            assertEquals(3, vm.history.shown.readings.size)
+            assertEquals("LibreView", vm.history.shown.source)
+            assertFalse("a restored history waits on the start page", vm.history.open)
         }
         assertFalse(HistoryStore.legacyFile(context).exists())
         assertEquals(3, HistoryStore.load(context, ZoneId.systemDefault())!!.readings.size)
@@ -111,16 +117,16 @@ class HistoryRestoreTest {
     @Test
     fun deletingForgetsTheHistoryForGood() {
         withViewModel { scenario, vm ->
-            scenario.onActivity { vm.importFile(export(first)) }
-            assertTrue(waitFor { vm.history.loaded && vm.historyOpen })
+            scenario.onActivity { vm.history.importFile(export(first)) }
+            assertTrue(waitFor { vm.history.shown.loaded && vm.history.open })
             assertTrue(waitFor { HistoryStore.exists(context) })
-            scenario.onActivity { vm.deleteHistory() }
-            assertFalse(vm.history.loaded)
+            scenario.onActivity { vm.history.delete() }
+            assertFalse(vm.history.shown.loaded)
         }
         assertTrue(waitFor { !HistoryStore.exists(context) })
         withViewModel { _, vm ->
             Thread.sleep(1500)
-            assertFalse(vm.history.loaded)
+            assertFalse(vm.history.shown.loaded)
         }
     }
 
@@ -129,7 +135,7 @@ class HistoryRestoreTest {
         File(context.filesDir, "history.txt").writeText("sugarbridge-history 1\tMMOL\t1\tx\nnot,a,number\n")
         withViewModel { _, vm ->
             assertTrue("the broken file was kept", waitFor { !HistoryStore.exists(context) })
-            assertFalse(vm.history.loaded)
+            assertFalse(vm.history.shown.loaded)
         }
     }
 
@@ -141,8 +147,8 @@ class HistoryRestoreTest {
             "sugarbridge-history 1\tMMOL\t1\tLibreView\n${end.epochSecond},110.0,0\n${end.epochSecond + 900},120.0,0\n17600"
         )
         withViewModel { _, vm ->
-            assertTrue("the history is gone", waitFor { vm.history.loaded })
-            assertEquals(2, vm.history.readings.size)
+            assertTrue("the history is gone", waitFor { vm.history.shown.loaded })
+            assertEquals(2, vm.history.shown.readings.size)
         }
         // the next readings don't grow onto the cut-off line
         val next = Reading(end.plusSeconds(1800), 130.0, 0)
@@ -156,9 +162,9 @@ class HistoryRestoreTest {
         val file = File(context.filesDir, "export.csv").apply { writeText(first) }
         try {
             withViewModel { scenario, vm ->
-                scenario.onActivity { vm.importUri(Uri.fromFile(file)) }
+                scenario.onActivity { vm.history.importUri(Uri.fromFile(file)) }
                 Thread.sleep(1500)
-                assertFalse(vm.history.loaded)
+                assertFalse(vm.history.shown.loaded)
             }
         } finally {
             file.delete()
@@ -168,52 +174,78 @@ class HistoryRestoreTest {
     @Test
     fun aNewExportIsComparedAndMergedAsChosen() {
         withViewModel { scenario, vm ->
-            scenario.onActivity { vm.importFile(export(first)) }
-            assertTrue(waitFor { vm.history.loaded })
+            scenario.onActivity { vm.history.importFile(export(first)) }
+            assertTrue(waitFor { vm.history.shown.loaded })
 
             // add: the loaded values stay, the new readings come on top
-            scenario.onActivity { vm.importFile(export(second)) }
-            assertTrue(waitFor { vm.pendingMerge != null })
-            val plan = vm.pendingMerge!!.plan
+            scenario.onActivity { vm.history.importFile(export(second)) }
+            assertTrue(waitFor { vm.history.pendingMerge != null })
+            val plan = vm.history.pendingMerge!!.plan
             assertEquals(listOf(3, 2, 0, 1, 2), listOf(plan.incoming, plan.added, plan.same, plan.changed, plan.onlyOld))
-            scenario.onActivity { vm.applyMerge(MergeMode.ADD) }
-            assertTrue(waitFor { vm.history.readings.size == 5 })
-            assertNull(vm.pendingMerge)
+            scenario.onActivity { vm.history.applyMerge(MergeMode.ADD) }
+            assertTrue(waitFor { vm.history.shown.readings.size == 5 })
+            assertNull(vm.history.pendingMerge)
             assertEquals(6.9, valueAt(vm, "18:02"), 0.0)
 
             // overwrite: the differing reading takes the new value
-            scenario.onActivity { vm.importFile(export(second)) }
-            assertTrue(waitFor { vm.pendingMerge != null })
-            scenario.onActivity { vm.applyMerge(MergeMode.OVERWRITE) }
-            assertTrue(waitFor { vm.pendingMerge == null && valueAt(vm, "18:02") == 7.5 })
-            assertEquals(5, vm.history.readings.size)
+            scenario.onActivity { vm.history.importFile(export(second)) }
+            assertTrue(waitFor { vm.history.pendingMerge != null })
+            scenario.onActivity { vm.history.applyMerge(MergeMode.OVERWRITE) }
+            assertTrue(waitFor { vm.history.pendingMerge == null && valueAt(vm, "18:02") == 7.5 })
+            assertEquals(5, vm.history.shown.readings.size)
 
             // replace: only the new export is left
-            scenario.onActivity { vm.importFile(export(second)) }
-            assertTrue(waitFor { vm.pendingMerge != null })
-            scenario.onActivity { vm.applyMerge(MergeMode.REPLACE) }
-            assertTrue(waitFor { vm.history.readings.size == 3 })
+            scenario.onActivity { vm.history.importFile(export(second)) }
+            assertTrue(waitFor { vm.history.pendingMerge != null })
+            scenario.onActivity { vm.history.applyMerge(MergeMode.REPLACE) }
+            assertTrue(waitFor { vm.history.shown.readings.size == 3 })
         }
         // what is shown is what is kept
         assertNotNull(HistoryStore.load(context, ZoneId.systemDefault()))
         assertEquals(3, HistoryStore.load(context, ZoneId.systemDefault())!!.readings.size)
     }
 
+    /**
+     * Opening an export from a file manager can be what starts the app, while the kept history is still being read. The
+     * export was taken for the first one then, and years of readings were replaced by it without a question.
+     */
+    @Test
+    fun anExportThatStartsTheAppDoesNotReplaceTheHistory() {
+        val end = Instant.now().minus(Duration.ofDays(10)).truncatedTo(ChronoUnit.MINUTES)
+        val kept = List(20_000) { Reading(end.minusSeconds((20_000 - it) * 900L), 100.0 + it % 50, 0) }
+        HistoryStore.save(context, SavedHistory(kept, GlucoseUnit.MMOL, "LibreView", Instant.now()))
+        val file = sharedLog(context).apply { parentFile?.mkdirs(); writeText(second) }   // a file SugarBridge can give by content:
+        val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+            .setData(FileProvider.getUriForFile(context, "${context.packageName}.files", file))
+        try {
+            ActivityScenario.launch<MainActivity>(open).use { scenario ->
+                lateinit var vm: MainViewModel
+                scenario.onActivity { vm = ViewModelProvider(it)[MainViewModel::class.java] }
+                assertTrue("how to merge the two wasn't asked", waitFor { vm.history.pendingMerge != null })
+                assertEquals(kept.size, vm.history.shown.readings.size)
+                assertEquals(3, vm.history.pendingMerge!!.plan.added)
+            }
+            assertEquals(kept.size, HistoryStore.load(context, ZoneId.systemDefault())!!.readings.size)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun aSyncAddsItsNewReadingsToTheOpenHistory() {
         SettingsStore(context).update { it.copy(historyAutoAdd = true) }
         withViewModel { scenario, vm ->
-            scenario.onActivity { vm.importFile(export(first)) }
-            assertTrue(waitFor { vm.history.loaded && !vm.readingFile })
-            val end = vm.history.readings.last().time   // the scan at 18:05
+            scenario.onActivity { vm.history.importFile(export(first)) }
+            assertTrue(waitFor { vm.history.shown.loaded && !vm.history.readingFile })
+            val end = vm.history.shown.readings.last().time   // the scan at 18:05
             fun after(minutes: Long, scan: Boolean = false) = Reading(end.plusSeconds(minutes * 60), 120.0, 0, scan = scan)
             // what a sync does: minute readings, LibreView's pace kept, the scan left out; then the success
             val synced = listOf(after(5), after(15), after(20), after(30), after(45, scan = true))
             assertEquals(2, HistoryStore.append(context, synced, GlucoseUnit.MMOL, "LibreLinkUp"))
             SyncStore(context).saveSuccess(synced, 0)
-            assertTrue("the added readings weren't shown", waitFor { vm.history.readings.size == 5 })
-            assertEquals(listOf(end.plusSeconds(900), end.plusSeconds(1800)), vm.history.readings.takeLast(2).map { it.time })
-            assertEquals("the source stays", "LibreView", vm.history.source)
+            assertTrue("the added readings weren't shown", waitFor { vm.history.shown.readings.size == 5 })
+            assertEquals(listOf(end.plusSeconds(900), end.plusSeconds(1800)), vm.history.shown.readings.takeLast(2).map { it.time })
+            assertEquals("the source stays", "LibreView", vm.history.shown.source)
         }
         assertEquals(5, HistoryStore.load(context, ZoneId.systemDefault())!!.readings.size)
     }
@@ -222,15 +254,15 @@ class HistoryRestoreTest {
     fun withoutAHistoryASyncBeginsOne() {
         SettingsStore(context).update { it.copy(historyAutoAdd = true) }
         withViewModel { _, vm ->
-            assertTrue(waitFor { !vm.readingFile })
+            assertTrue(waitFor { !vm.history.readingFile })
             val now = Instant.now()
             val synced = listOf(Reading(now.minusSeconds(1800), 100.0, 0), Reading(now.minusSeconds(900), 105.0, 0))
             assertEquals(2, HistoryStore.append(context, synced, GlucoseUnit.MMOL, "LibreLinkUp"))
             SyncStore(context).saveSuccess(synced, 0)
-            assertTrue("the new history wasn't shown", waitFor { vm.history.loaded })
-            assertEquals("LibreLinkUp", vm.history.source)
-            assertEquals(2, vm.history.readings.size)
-            assertFalse("a new history waits on the start page", vm.historyOpen)
+            assertTrue("the new history wasn't shown", waitFor { vm.history.shown.loaded })
+            assertEquals("LibreLinkUp", vm.history.shown.source)
+            assertEquals(2, vm.history.shown.readings.size)
+            assertFalse("a new history waits on the start page", vm.history.open)
         }
     }
 
@@ -246,9 +278,9 @@ class HistoryRestoreTest {
     fun deletingTheHistoryTurnsAddingOff() {
         SettingsStore(context).update { it.copy(historyAutoAdd = true) }
         withViewModel { scenario, vm ->
-            scenario.onActivity { vm.importFile(export(first)) }
-            assertTrue(waitFor { vm.history.loaded && !vm.readingFile })
-            scenario.onActivity { vm.deleteHistory() }
+            scenario.onActivity { vm.history.importFile(export(first)) }
+            assertTrue(waitFor { vm.history.shown.loaded && !vm.history.readingFile })
+            scenario.onActivity { vm.history.delete() }
             assertFalse(vm.ui.settings.historyAutoAdd)
         }
         assertFalse("the next sync would begin a new history", SettingsStore(context).load().historyAutoAdd)
@@ -259,9 +291,9 @@ class HistoryRestoreTest {
         assumeTrue("Health Connect is not available", healthConnectState(context) == HealthConnectState.AVAILABLE)
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, WRITE_GLUCOSE)
         withViewModel { scenario, vm ->
-            scenario.onActivity { vm.importFile(export(first)) }
-            assertTrue(waitFor { vm.history.loaded && !vm.readingFile })
-            val end = vm.history.readings.last().time
+            scenario.onActivity { vm.history.importFile(export(first)) }
+            assertTrue(waitFor { vm.history.shown.loaded && !vm.history.readingFile })
+            val end = vm.history.shown.readings.last().time
             // what SugarBridge wrote after the export: every minute for an hour, as in minute mode
             val written = (1L..60L).map { Reading(end.plusSeconds(it * 60), 100.0 + it, 0) }
             runBlocking {
@@ -270,10 +302,10 @@ class HistoryRestoreTest {
                 insertReadings(context, written)
             }
             try {
-                scenario.onActivity { vm.setHistoryAutoAdd(true) }
+                scenario.onActivity { vm.history.setAutoAdd(true) }
                 // one per 15 minutes like LibreView: 14, 28, 42 and 56 minutes after the end
-                assertTrue("the gap wasn't filled", waitFor { vm.history.readings.size == 3 + 4 })
-                assertEquals(listOf(14L, 28L, 42L, 56L), vm.history.readings.takeLast(4).map { (it.time.epochSecond - end.epochSecond) / 60 })
+                assertTrue("the gap wasn't filled", waitFor { vm.history.shown.readings.size == 3 + 4 })
+                assertEquals(listOf(14L, 28L, 42L, 56L), vm.history.shown.readings.takeLast(4).map { (it.time.epochSecond - end.epochSecond) / 60 })
                 assertTrue(vm.ui.settings.historyAutoAdd)
             } finally {
                 runBlocking { deleteOwnGlucose(context, end, end.plusSeconds(3700)) }
@@ -284,5 +316,5 @@ class HistoryRestoreTest {
 
     /** The automatic reading at that clock time of the export (exports carry the phone's local time). */
     private fun valueAt(vm: MainViewModel, clock: String): Double =
-        vm.history.readings.single { !it.scan && it.time.atZone(ZoneId.systemDefault()).toLocalTime().toString() == clock }.mmol
+        vm.history.shown.readings.single { !it.scan && it.time.atZone(ZoneId.systemDefault()).toLocalTime().toString() == clock }.mmol
 }

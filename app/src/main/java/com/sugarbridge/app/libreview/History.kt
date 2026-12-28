@@ -22,7 +22,26 @@ data class DaySummary(
     val complete: Boolean get() = alreadyInHealthConnect >= count
 }
 
-fun Reading.localDate(zone: ZoneId): LocalDate = time.atZone(zone).toLocalDate()
+/**
+ * The dates of times that come in order: the time zone's rules are asked once for a day and not for each of its readings,
+ * of which a history of years has hundreds of thousands.
+ */
+private class Dates(private val zone: ZoneId) {
+    private var date = LocalDate.EPOCH
+    private var from = 0L   // the seconds of [date], none before the first question
+    private var to = 0L
+
+    fun of(time: Instant): LocalDate {
+        val second = time.epochSecond
+        if (second < from || second >= to) {
+            date = time.atZone(zone).toLocalDate()
+            val bounds = dayBounds(date, zone)
+            from = bounds.first.epochSecond
+            to = bounds.second.epochSecond
+        }
+        return date
+    }
+}
 
 /** Days in order; existing holds the minutes that already have a SugarBridge record in Health Connect. */
 fun summarizeDays(
@@ -31,8 +50,9 @@ fun summarizeDays(
     lowMgDl: Double,
     highMgDl: Double,
     existing: Set<Long> = emptySet(),
-): List<DaySummary> =
-    readings.groupBy { it.localDate(zone) }.toSortedMap().map { (date, day) ->
+): List<DaySummary> {
+    val dates = Dates(zone)
+    return readings.groupBy { dates.of(it.time) }.toSortedMap().map { (date, day) ->
         val values = day.map { it.mgDl }
         DaySummary(
             date = date,
@@ -44,9 +64,12 @@ fun summarizeDays(
             alreadyInHealthConnect = day.count { minuteKey(it.time) in existing },
         )
     }
+}
 
-fun readingsOnDays(readings: List<Reading>, days: Set<LocalDate>, zone: ZoneId): List<Reading> =
-    readings.filter { it.localDate(zone) in days }
+fun readingsOnDays(readings: List<Reading>, days: Set<LocalDate>, zone: ZoneId): List<Reading> {
+    val dates = Dates(zone)
+    return readings.filter { dates.of(it.time) in days }
+}
 
 /** The start of the day and of the next day in the phone's time zone. */
 fun dayBounds(date: LocalDate, zone: ZoneId): Pair<Instant, Instant> =

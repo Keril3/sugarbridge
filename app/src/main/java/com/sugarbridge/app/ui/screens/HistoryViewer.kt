@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,11 +25,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.sugarbridge.app.ImportUi
 import com.sugarbridge.app.R
 import com.sugarbridge.app.glucose.between
 import com.sugarbridge.app.glucose.downsample
 import com.sugarbridge.app.glucose.estimateGmi
+import com.sugarbridge.app.libreview.ImportUi
 import com.sugarbridge.app.libreview.dayBounds
 import com.sugarbridge.app.settings.AppSettings
 import com.sugarbridge.app.ui.components.ChartDialog
@@ -64,27 +65,20 @@ internal fun HistoryViewer(h: ImportUi, s: AppSettings) {
     val last = h.days.last().date
     val zone = ZoneId.systemDefault()
     var span by rememberSaveable { mutableStateOf(ViewSpan.WEEK) }
-    var end by rememberSaveable(first, last) { mutableStateOf(last) }
-    var custom by rememberSaveable(first, last) { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
+    var picked by rememberSaveable { mutableLongStateOf(1) }              // days in the period picked in the calendar
+    var end by rememberSaveable { mutableStateOf<LocalDate?>(null) }      // the last day shown; null: the newest there is
     var picking by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
 
-    val (from, to) = when {
-        span == ViewSpan.CUSTOM && custom != null -> custom!!
-        span == ViewSpan.ALL -> first to last
-        else -> maxOf(first, end.minusDays(maxOf(span.days, 1) - 1)) to end
-    }
-    val length = ChronoUnit.DAYS.between(from, to) + 1
+    // the period keeps its length where the history begins in the middle of it: a step back and one forward lead to the same days
+    val length = if (span == ViewSpan.CUSTOM) picked else span.days
+    val to = end?.takeIf { span != ViewSpan.ALL }?.coerceIn(first, last) ?: last
+    val from = if (span == ViewSpan.ALL) first else maxOf(first, to.minusDays(length - 1))
     val shown = remember(h.readings, from, to) { h.readings.between(dayBounds(from, zone).first, dayBounds(to, zone).second) }
     val drawn = remember(shown) { downsample(shown, 700) }
 
     fun shift(days: Long) {
-        if (span == ViewSpan.CUSTOM && custom != null) {
-            val newTo = (to.plusDays(days)).coerceIn(first, last)
-            custom = maxOf(first, newTo.minusDays(length - 1)) to newTo
-        } else {
-            end = end.plusDays(days).coerceIn(first, last)
-        }
+        end = to.plusDays(days).coerceIn(first, last).takeIf { it < last }
     }
 
     XpWindow(stringResource(R.string.view_title)) {
@@ -122,7 +116,7 @@ internal fun HistoryViewer(h: ImportUi, s: AppSettings) {
             )
             DayStats(shown, s)
             val gmi = remember(shown, from, to) {
-                if (length >= 7) estimateGmi(shown, dayBounds(from, zone).first, dayBounds(to, zone).second) else null
+                if (ChronoUnit.DAYS.between(from, to) >= 6) estimateGmi(shown, dayBounds(from, zone).first, dayBounds(to, zone).second) else null
             }
             Hint(
                 buildList {
@@ -151,7 +145,8 @@ internal fun HistoryViewer(h: ImportUi, s: AppSettings) {
             marks = remember(h.days) { h.days.associate { it.date to it.inRangePercent } },
             onDismiss = { picking = false },
         ) { a, b ->
-            custom = a to b
+            picked = ChronoUnit.DAYS.between(a, b) + 1
+            end = b
             span = ViewSpan.CUSTOM
             picking = false
         }

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -168,6 +169,9 @@ fun GlucoseChart(
     }
 }
 
+/** Where something [size] wide around [center] starts, kept inside the [width]; with very large text it may not fit. */
+private fun startOf(center: Float, size: Float, width: Float) = (center - size / 2).coerceIn(0f, maxOf(0f, width - size))
+
 /** Whether the readings span more than a day: then a long line is thinner and a time comes with its date. */
 private fun spansDays(readings: List<Reading>) =
     readings.size >= 2 && Duration.between(readings.first().time, readings.last().time) > Duration.ofHours(20)
@@ -215,7 +219,7 @@ private fun ChartBase(readings: List<Reading>, lowMgDl: Double, highMgDl: Double
                 MarkKind.MONTH -> at.format(monthFormat)
             }
             val text = measurer.measure(label, labelStyle)
-            val x = (px - text.size.width / 2).coerceIn(0f, g.right - text.size.width)
+            val x = startOf(px, text.size.width.toFloat(), g.right)
             if (x >= labelEnd + 6.dp.toPx()) {
                 drawText(text, topLeft = Offset(x, g.bottom + 4.dp.toPx()))
                 labelEnd = x + text.size.width
@@ -281,11 +285,13 @@ private fun ChartPick(readings: List<Reading>, lowMgDl: Double, highMgDl: Double
         drawCircle(color, 5.dp.toPx(), at)
         val time = pick.time.atZone(zone)
         val stamp = if (long) time.format(dayFormat) + " " + time.format(clock) else time.format(clock)
-        val label = measurer.measure(stamp + "  " + formatGlucose(pick.mgDl, unit, locale), tipStyle)
         val pad = 6.dp.toPx()
+        // very large text goes on in a second line
+        val fits = Constraints(maxWidth = (size.width - 2 * pad).toInt().coerceAtLeast(0))
+        val label = measurer.measure(stamp + "  " + formatGlucose(pick.mgDl, unit, locale), tipStyle, constraints = fits)
         val boxW = label.size.width + 2 * pad
         val boxH = label.size.height + 2 * pad
-        val boxX = (at.x - boxW / 2).coerceIn(0f, size.width - boxW)
+        val boxX = startOf(at.x, boxW, size.width)
         val boxY = if (at.y - boxH - 12.dp.toPx() > g.top) at.y - boxH - 12.dp.toPx() else at.y + 12.dp.toPx()
         drawRoundRect(xp.windowBody, Offset(boxX, boxY), Size(boxW, boxH), CornerRadius(6.dp.toPx()))
         drawRoundRect(color, Offset(boxX, boxY), Size(boxW, boxH), CornerRadius(6.dp.toPx()), style = Stroke(1.5.dp.toPx()))
@@ -368,7 +374,7 @@ fun ChartDialog(
                 }
             }
             val pick = selected?.let { shown.getOrNull(it) } ?: shown.lastOrNull()
-            val long = shown.size >= 2 && Duration.between(shown.first().time, shown.last().time) > Duration.ofHours(20)
+            val long = spansDays(shown)
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
                 XpWindow(title, Modifier.weight(1f)) {
                     if (hourChoices != null) {

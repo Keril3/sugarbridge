@@ -69,6 +69,19 @@ fun AppSettings.minuteModeOff(): AppSettings = when {
     else -> copy(liveEnabled = false, backgroundBeforeLive = 0, backgroundNotice = false)
 }
 
+/**
+ * Whether minute mode works and looks the same with [other]. Only what its service does or shows counts, the theme too:
+ * its notification follows it. For any other setting, the font, say, it isn't restarted: that asks LibreLinkUp once
+ * more and brings back a notification that was swiped away.
+ */
+fun AppSettings.sameInMinuteMode(other: AppSettings): Boolean {
+    fun AppSettings.used() = listOf(
+        liveMinutes, liveShowValue, liveKeepAwake, livePinned, liveStatusValue, liveArrow,
+        statusArrowAbove, statusNumberSize, statusArrowSize, unit, lowMgDl, highMgDl, theme,
+    )
+    return used() == other.used()
+}
+
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 

@@ -89,7 +89,7 @@ interface AppActions {
 fun SugarApp(vm: MainViewModel, actions: AppActions) {
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    LaunchedEffect(vm, resources) { vm.messages.collect { snackbar.showSnackbar(it.resolve(resources)) } }
+    LaunchedEffect(vm, resources) { vm.messages.shown.collect { snackbar.showSnackbar(it.resolve(resources)) } }
 
     SkyBackground {
         when {
@@ -98,7 +98,7 @@ fun SugarApp(vm: MainViewModel, actions: AppActions) {
             !vm.ui.signedIn -> {
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     // a new version is offered before signing in too
-                    UpdateBanner(vm.update, actions, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    UpdateBanner(vm.updates.state, actions, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                     LoginScreen(busy = vm.ui.signingIn, onSignIn = vm::signIn)
                 }
                 TenshiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
@@ -126,15 +126,15 @@ fun SugarApp(vm: MainViewModel, actions: AppActions) {
         }
         if (vm.ui.healthConnect != HealthConnectState.AVAILABLE) HealthConnectGate(vm.ui.healthConnect, actions)
         if (vm.privacyOpen) PrivacyDialog(onClose = { vm.privacyOpen = false })
-        vm.updateOffer?.let { release ->
+        vm.updates.offer?.let { release ->
             UpdateOfferDialog(
                 release,
                 onInstall = {
-                    vm.closeUpdateOffer()
+                    vm.updates.closeOffer()
                     actions.installUpdate()
                 },
                 onNotes = { actions.openLink(release.pageUrl) },
-                onLater = vm::closeUpdateOffer,
+                onLater = vm.updates::closeOffer,
             )
         }
     }

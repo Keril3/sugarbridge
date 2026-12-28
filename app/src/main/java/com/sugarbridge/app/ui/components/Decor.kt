@@ -326,7 +326,7 @@ fun RowScope.TabItem(label: String, @DrawableRes icon: Int, selected: Boolean, o
                 if (selected) {
                     Modifier
                         .border(1.dp, xp.buttonBorder, shape)
-                        .background(Brush.verticalGradient(0f to xp.buttonGloss[0], 0.48f to xp.buttonGloss[1], 0.5f to xp.buttonGloss[2], 1f to xp.buttonGloss[3]))
+                        .background(gloss(xp.buttonGloss))
                 } else {
                     Modifier
                 }

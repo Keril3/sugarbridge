@@ -1,7 +1,5 @@
 package com.sugarbridge.app.sync
 
-import org.junit.Assert.assertNull
-import com.sugarbridge.app.libre.AccountStore
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
@@ -15,6 +13,7 @@ import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
 import com.sugarbridge.app.MainActivity
 import com.sugarbridge.app.R
 import com.sugarbridge.app.debug.DebugLog
@@ -26,6 +25,7 @@ import com.sugarbridge.app.health.WRITE_GLUCOSE
 import com.sugarbridge.app.health.deleteOwnGlucose
 import com.sugarbridge.app.health.healthConnectState
 import com.sugarbridge.app.health.ownMinuteKeys
+import com.sugarbridge.app.libre.AccountStore
 import com.sugarbridge.app.libre.Libre
 import com.sugarbridge.app.local.LocalReadings
 import com.sugarbridge.app.openApp
@@ -39,6 +39,7 @@ import com.sugarbridge.app.withoutUpdateOffers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -68,17 +69,22 @@ class SyncEndToEndTest {
         context.getSharedPreferences(SyncStore.NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** Signs in to this LibreLinkUp, with nothing synced yet. */
+    private fun useCloud(fake: FakeCloud) {
+        cloud = fake
+        Libre.signOut(context)
+        Libre.transportForTests = fake
+        Libre.signIn(context, "e2e@example.com", "secret")
+        clearSyncState()
+    }
+
     @Before
     fun setUp() {
         assumeTrue("Health Connect is not available", healthConnectState(context) == HealthConnectState.AVAILABLE)
         withoutUpdateOffers(context)
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, WRITE_GLUCOSE)
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        cloud = FakeCloud(start = Instant.now().minusSeconds(180))   // the latest reading is 3.5 minutes old
-        Libre.signOut(context)
-        Libre.transportForTests = cloud
-        Libre.signIn(context, "e2e@example.com", "secret")
-        clearSyncState()
+        useCloud(FakeCloud(start = Instant.now().minusSeconds(180)))   // the latest reading is 3.5 minutes old
         SettingsStore(context).save(AppSettings(backgroundMinutes = 0))
         runBlocking { deleteOwnGlucose(context, from, to) }
     }
@@ -379,13 +385,71 @@ class SyncEndToEndTest {
         assertTrue(texts.toString(), texts.none { it.contains(formatGlucose(150.0, GlucoseUnit.MMOL)) })
     }
 
+    /** Whatever brings a swiped-away notification back, from then on it follows the glucose: it stood still at the old value. */
+    @Test
+    fun aNotificationThatComesBackFollowsTheGlucoseAgain() {
+        useAppLanguage(context, "en")
+        SettingsStore(context).save(AppSettings(backgroundMinutes = 0, liveEnabled = true, liveMinutes = 10, liveShowValue = true, liveKeepAwake = false))
+        openApp()
+        waitForNotification { it.contains(LiveSyncService.CHANNEL_LIVE) && it.contains(formatGlucose(115.0, GlucoseUnit.MMOL)) }
+
+        swipe()
+        context.startForegroundService(Intent(context, LiveSyncService::class.java))
+        Thread.sleep(1000)
+        cloud.tick(60, 150.0)
+        runBlocking { syncAndRecord(context) }
+        waitForNotification(timeoutMs = 10_000) { it.contains(formatGlucose(150.0, GlucoseUnit.MMOL)) }
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+    }
+
+    /** The sensor ended an hour ago: its last value must not stand in the status bar as if it were the glucose now. */
+    @Test
+    fun anOldReadingLeavesTheStatusBar() {
+        useAppLanguage(context, "en")
+        useCloud(FakeCloud(start = Instant.now().minusSeconds(3600)))
+        SettingsStore(context).save(AppSettings(backgroundMinutes = 0, liveEnabled = true, liveMinutes = 10, liveShowValue = true, liveKeepAwake = false))
+        openApp()
+        val old = resourcesIn(context, "en").getString(R.string.home_stale)
+        val shown = waitForNotification { it.contains(LiveSyncService.CHANNEL_LIVE) && it.contains(old) }
+        assertTrue(shown, shown.contains("Last value " + formatGlucose(115.0, GlucoseUnit.MMOL)))
+        assertEquals("Tenshi-chan instead of the number", Icon.TYPE_RESOURCE, smallIcon().type)
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+    }
+
+    /** Signed out, minute mode ends and leaves a message. "Stop" on it takes the message away too, not only the mode. */
+    @Test
+    fun stopTakesAwayAMessageLeftBehind() {
+        useAppLanguage(context, "en")
+        Libre.signOut(context)
+        openApp()
+        SettingsStore(context).save(AppSettings(backgroundMinutes = 0, liveEnabled = true, liveMinutes = 10))
+        LiveSyncService.start(context)
+        waitForNotification { it.contains(resourcesIn(context, "en").getString(R.string.notif_sign_in)) }
+        waitFor("the service to end") { if (!LiveSyncService.running) true else null }
+
+        context.startService(Intent(context, LiveSyncService::class.java).setAction(LiveSyncService.ACTION_STOP))   // the button
+        val manager = context.getSystemService(NotificationManager::class.java)
+        waitFor("the message to go") { if (manager.activeNotifications.none { it.id == LiveSyncService.NOTIFICATION_ID }) true else null }
+        assertFalse(SettingsStore(context).load().liveEnabled)
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+    }
+
+    /** Android may end minute mode, and nothing else syncs while it is on: a job of its own looks after it. */
+    @Test
+    fun aJobWatchesMinuteModeWhileItIsOn() {
+        fun watched() = WorkManager.getInstance(context).getWorkInfosForUniqueWork(MinuteWatchWorker.WORK_NAME).get().any { !it.state.isFinished }
+        scheduleSync(context, AppSettings(backgroundMinutes = 0, liveEnabled = true))
+        waitFor("the job") { if (watched()) true else null }
+        scheduleSync(context, AppSettings(backgroundMinutes = 0, liveEnabled = false))
+        waitFor("the job to go with minute mode") { if (!watched()) true else null }
+    }
+
     /** What the system sends to the service when the user swipes the notification away. */
     private fun swipe() {
         context.startService(Intent(context, LiveSyncService::class.java).setAction(LiveSyncService.ACTION_DISMISSED))
         Thread.sleep(1000)
     }
 
-    /** Waits for the service notification and returns "channel | title | text". */
     /** Without the cloud the failure reads as a sentence; the exception's own words go only to the event log. */
     @Test
     fun aFailureReadsAsASentence() = runBlocking {
@@ -450,16 +514,18 @@ class SyncEndToEndTest {
         assertTrue(shown, shown.contains(formatGlucose(140.0, GlucoseUnit.MMOL, locale)))
     }
 
+    /** Waits for the service notification and returns "channel | title | text". */
     private fun waitForNotification(timeoutMs: Long = 30_000, matches: (String) -> Boolean): String {
         val manager = context.getSystemService(NotificationManager::class.java)
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         var last: String? = null
         while (SystemClock.uptimeMillis() < deadline) {
-            last = manager.activeNotifications.map {
+            val texts = manager.activeNotifications.map {
                 val extras = it.notification.extras
                 "${it.notification.channelId} | ${extras.getCharSequence(Notification.EXTRA_TITLE)} | ${extras.getCharSequence(Notification.EXTRA_TEXT)}"
-            }.firstOrNull(matches) ?: last
-            if (last != null && matches(last)) return last
+            }
+            texts.firstOrNull(matches)?.let { return it }
+            last = texts.lastOrNull() ?: last
             Thread.sleep(250)
         }
         throw AssertionError("no matching notification; the last one: $last")
@@ -477,6 +543,19 @@ class SyncEndToEndTest {
         val bitmap = instrumentation.uiAutomation.takeScreenshot()
         val dir = File(context.filesDir, "shots/$language").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** A sync still running when the person signs out: what it brings belongs to nobody any more. */
+    @Test
+    fun aSyncEndingAfterTheSignOutWritesNothing() = runBlocking {
+        cloud.whileAnswering = {
+            Libre.signOut(context)
+            SyncStore(context).clearDisplay()
+        }
+        val outcome = runCatching { syncAndRecord(context, "test") }
+        assertEquals(Problem.Code.SIGNED_OUT, (outcome.exceptionOrNull() as? SyncBlocked)?.code)
+        assertTrue(ownMinuteKeys(context, from, to).isEmpty())
+        assertTrue(SyncStore(context).snapshot().recent.isEmpty())
     }
 
     /** A sign-in still running when the person signs out must not bring the password back. */

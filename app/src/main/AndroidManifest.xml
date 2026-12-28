@@ -133,6 +133,17 @@
             </intent-filter>
         </service>
 
+        <!-- hands the event log to the app chosen under "Share" as a file; see shared_files.xml for what it opens -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
         <receiver
             android:name=".sync.BootReceiver"
             android:exported="false">

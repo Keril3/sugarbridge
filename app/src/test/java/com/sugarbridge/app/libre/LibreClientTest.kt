@@ -92,6 +92,28 @@ class LibreClientTest {
         assertEquals(1, fake.requests.count { it.endsWith("/llu/connections") })
     }
 
+    /** The client lives as long as minute mode, for weeks: a connection made anew must not need a restart of the app. */
+    @Test
+    fun aConnectionMadeAnewIsFoundByItself() {
+        val fake = FakeLibreView()
+        val c = client(fake)
+        c.readings()
+        fake.connectAnew("99999999-8888-7777-6666-555555555555")
+        assertEquals(115.0, c.readings().last().mgDl, 0.0)
+        assertEquals(2, fake.requests.count { it.endsWith("/llu/connections") })
+    }
+
+    @Test
+    fun anUnknownIdIsLookedUpOnceNotOverAndOver() {
+        val fake = FakeLibreView()
+        val c = client(fake)
+        c.readings()
+        fake.patient = "nobody"   // the list still names the old id, and its graph is gone
+        val before = fake.requests.size
+        assertEquals(404, assertThrows(ServerError::class.java) { c.readings() }.code)
+        assertEquals("the graph, the list, the graph again", 3, fake.requests.size - before)
+    }
+
     @Test
     fun expiredTokenLeadsToOneNewLogin() {
         val fake = FakeLibreView()

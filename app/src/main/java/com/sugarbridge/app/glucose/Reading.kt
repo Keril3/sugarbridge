@@ -2,6 +2,7 @@ package com.sugarbridge.app.glucose
 
 import androidx.annotation.StringRes
 import com.sugarbridge.app.R
+import java.time.Duration
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -13,6 +14,11 @@ import kotlin.math.roundToInt
 data class Reading(val time: Instant, val mgDl: Double, val trend: Int, val scan: Boolean = false) {
     val mmol: Double get() = mmolOf(mgDl)
 }
+
+/** How old the newest reading may be to pass for the current glucose: later the screens say that it is old. */
+private val CURRENT_FOR: Duration = Duration.ofMinutes(10)
+
+fun Reading.isStale(now: Instant): Boolean = Duration.between(time, now) > CURRENT_FOR
 
 const val MGDL_PER_MMOL = 18.016
 

@@ -40,15 +40,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.sugarbridge.app.ImportUi
 import com.sugarbridge.app.MainViewModel
-import com.sugarbridge.app.PendingMerge
 import com.sugarbridge.app.R
 import com.sugarbridge.app.glucose.between
 import com.sugarbridge.app.glucose.estimateGmi
 import com.sugarbridge.app.glucose.formatGlucose
 import com.sugarbridge.app.libreview.DaySummary
+import com.sugarbridge.app.libreview.HistoryModel
+import com.sugarbridge.app.libreview.ImportUi
 import com.sugarbridge.app.libreview.MergeMode
+import com.sugarbridge.app.libreview.PendingMerge
 import com.sugarbridge.app.libreview.dayBounds
 import com.sugarbridge.app.settings.AppSettings
 import com.sugarbridge.app.ui.AppActions
@@ -86,37 +87,38 @@ private const val ALL_DAYS = 0L
  */
 @Composable
 fun HistoryScreen(vm: MainViewModel, actions: AppActions) {
-    val h = vm.history
-    LaunchedEffect(h.readings, h.marksKnown) { vm.markHistoryDays() }
-    if (h.loaded && vm.historyOpen) LoadedHistory(vm) else HistoryStart(vm, actions)
-    vm.pendingMerge?.let { MergeDialog(it, h, onChoose = vm::applyMerge, onCancel = vm::cancelMerge) }
+    val history = vm.history
+    val h = history.shown
+    LaunchedEffect(h.readings, h.marksKnown) { history.markDays() }
+    if (h.loaded && history.open) LoadedHistory(history, vm.ui.settings) else HistoryStart(history, vm.ui.settings, actions)
+    history.pendingMerge?.let { MergeDialog(it, onChoose = history::applyMerge, onCancel = history::cancelMerge) }
 }
 
 /** The start page: get an export from LibreView or a file, open or update the loaded history, delete it. */
 @Composable
-private fun HistoryStart(vm: MainViewModel, actions: AppActions) {
-    val h = vm.history
+private fun HistoryStart(history: HistoryModel, s: AppSettings, actions: AppActions) {
+    val h = history.shown
     var confirmDeleteAll by remember { mutableStateOf(false) }
     ScreenColumn(Modifier.verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(2.dp))
         XpWindow(stringResource(R.string.history_title)) {
-            if (vm.readingFile) {
+            if (history.readingFile) {
                 Text(stringResource(R.string.history_reading_file), style = MaterialTheme.typography.bodyLarge)
                 XpMarquee(Modifier.fillMaxWidth())
             }
             if (h.loaded) {
                 HistorySummary(h)
-                PrimaryButton(stringResource(R.string.history_view_loaded), onClick = { vm.historyOpen = true }, modifier = Modifier.fillMaxWidth().testTag("view-loaded"))
+                PrimaryButton(stringResource(R.string.history_view_loaded), onClick = { history.open = true }, modifier = Modifier.fillMaxWidth().testTag("view-loaded"))
                 DottedDivider()
                 Text(stringResource(R.string.history_update_intro), style = MaterialTheme.typography.bodyMedium)
-                SecondaryButton(stringResource(R.string.history_open_libreview), onClick = actions::openLibreView, enabled = !vm.readingFile, modifier = Modifier.fillMaxWidth())
-                SecondaryButton(stringResource(R.string.history_pick_csv), onClick = actions::pickCsv, enabled = !vm.readingFile, modifier = Modifier.fillMaxWidth())
+                SecondaryButton(stringResource(R.string.history_open_libreview), onClick = actions::openLibreView, enabled = !history.readingFile, modifier = Modifier.fillMaxWidth())
+                SecondaryButton(stringResource(R.string.history_pick_csv), onClick = actions::pickCsv, enabled = !history.readingFile, modifier = Modifier.fillMaxWidth())
                 DottedDivider()
                 SecondaryButton(stringResource(R.string.history_delete_all), onClick = { confirmDeleteAll = true }, danger = true, enabled = !h.busy, modifier = Modifier.fillMaxWidth())
             } else {
                 Text(stringResource(R.string.history_intro), style = MaterialTheme.typography.bodyMedium)
-                PrimaryButton(stringResource(R.string.history_open_libreview), onClick = actions::openLibreView, enabled = !vm.readingFile, modifier = Modifier.fillMaxWidth())
-                SecondaryButton(stringResource(R.string.history_pick_csv), onClick = actions::pickCsv, enabled = !vm.readingFile, modifier = Modifier.fillMaxWidth())
+                PrimaryButton(stringResource(R.string.history_open_libreview), onClick = actions::openLibreView, enabled = !history.readingFile, modifier = Modifier.fillMaxWidth())
+                SecondaryButton(stringResource(R.string.history_pick_csv), onClick = actions::pickCsv, enabled = !history.readingFile, modifier = Modifier.fillMaxWidth())
                 DottedDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Hint(stringResource(R.string.history_step_1))
@@ -131,9 +133,9 @@ private fun HistoryStart(vm: MainViewModel, actions: AppActions) {
             SwitchRow(
                 stringResource(R.string.history_auto_switch),
                 stringResource(R.string.history_auto_hint),
-                checked = vm.ui.settings.historyAutoAdd,
-                onChange = vm::setHistoryAutoAdd,
-                enabled = !vm.readingFile,
+                checked = s.historyAutoAdd,
+                onChange = history::setAutoAdd,
+                enabled = !history.readingFile,
             )
             if (!h.loaded) Hint(stringResource(R.string.history_auto_empty))
         }
@@ -143,9 +145,9 @@ private fun HistoryStart(vm: MainViewModel, actions: AppActions) {
         XpDialog(onDismissRequest = { confirmDeleteAll = false }) {
             XpWindow(stringResource(R.string.history_delete_all_title)) {
                 Text(stringResource(R.string.history_delete_all_text), style = MaterialTheme.typography.bodyMedium)
-                if (vm.ui.settings.historyAutoAdd) Text(stringResource(R.string.history_delete_all_auto), style = MaterialTheme.typography.bodyMedium)
+                if (s.historyAutoAdd) Text(stringResource(R.string.history_delete_all_auto), style = MaterialTheme.typography.bodyMedium)
                 ButtonRow {
-                    SecondaryButton(stringResource(R.string.delete), onClick = { confirmDeleteAll = false; vm.deleteHistory() }, danger = true)
+                    SecondaryButton(stringResource(R.string.delete), onClick = { confirmDeleteAll = false; history.delete() }, danger = true)
                     SecondaryButton(stringResource(R.string.cancel), onClick = { confirmDeleteAll = false })
                 }
             }
@@ -170,13 +172,12 @@ private fun HistorySummary(h: ImportUi) {
 
 /** The loaded history: its chart, the period and the days to write to Health Connect. "Back" leads to the start page. */
 @Composable
-private fun LoadedHistory(vm: MainViewModel) {
-    val h = vm.history
-    val s = vm.ui.settings
+private fun LoadedHistory(history: HistoryModel, s: AppSettings) {
+    val h = history.shown
     var picking by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val dayFormat = rememberDateFormat("EEdMMMyyyy")
-    BackHandler { vm.historyOpen = false }
+    BackHandler { history.open = false }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -186,25 +187,25 @@ private fun LoadedHistory(vm: MainViewModel) {
             item {
                 XpWindow(stringResource(R.string.history_title)) {
                     HistorySummary(h)
-                    SecondaryButton(stringResource(R.string.history_back), onClick = { vm.historyOpen = false }, modifier = Modifier.testTag("history-back"))
+                    SecondaryButton(stringResource(R.string.history_back), onClick = { history.open = false }, modifier = Modifier.testTag("history-back"))
                 }
             }
             item { HistoryViewer(h, s) }
-            item { PeriodCard(h, s, onPick = { picking = true }, onQuick = vm::quickRange) }
+            item { PeriodCard(h, s, onPick = { picking = true }, onQuick = history::quickRange) }
             item {
                 // on a glass bar: right on the sky the heading and the blue links were hard to read
                 GlassBar(Modifier.fillMaxWidth().testTag("days-header")) {
                     Text(stringResource(R.string.history_days), style = MaterialTheme.typography.titleMedium, color = LocalXp.current.text, modifier = Modifier.weight(1f))
-                    SmallButton(stringResource(R.string.history_select_new), onClick = vm::selectMissing)
-                    SmallButton(stringResource(R.string.history_select_all), onClick = vm::selectAll, modifier = Modifier.testTag("select-all"))
-                    SmallButton(stringResource(R.string.history_select_none), onClick = vm::selectNone, modifier = Modifier.testTag("select-none"))
+                    SmallButton(stringResource(R.string.history_select_new), onClick = history::selectMissing)
+                    SmallButton(stringResource(R.string.history_select_all), onClick = history::selectAll, modifier = Modifier.testTag("select-all"))
+                    SmallButton(stringResource(R.string.history_select_none), onClick = history::selectNone, modifier = Modifier.testTag("select-none"))
                 }
             }
             items(h.visibleDays.asReversed(), key = { it.date.toEpochDay() }) { day ->
-                DayRow(day, dayFormat, selected = day.date in h.selected, s = s, enabled = !h.busy) { vm.toggleDay(day.date) }
+                DayRow(day, dayFormat, selected = day.date in h.selected, s = s, enabled = !h.busy) { history.toggleDay(day.date) }
             }
         }
-        ActionBar(h, onWrite = vm::writeSelected, onDelete = { confirmDelete = true }, modifier = Modifier.align(Alignment.BottomCenter))
+        ActionBar(h, onWrite = history::writeSelected, onDelete = { confirmDelete = true }, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
     if (picking) {
@@ -217,7 +218,7 @@ private fun LoadedHistory(vm: MainViewModel) {
             marks = remember(h.days) { h.days.associate { it.date to it.inRangePercent } },
             onDismiss = { picking = false },
         ) { from, to ->
-            vm.setRange(from, to)
+            history.setRange(from, to)
             picking = false
         }
     }
@@ -226,7 +227,7 @@ private fun LoadedHistory(vm: MainViewModel) {
             XpWindow(stringResource(R.string.history_delete_title)) {
                 Text(stringResource(R.string.history_delete_text, h.selected.size), style = MaterialTheme.typography.bodyMedium)
                 ButtonRow {
-                    SecondaryButton(stringResource(R.string.delete), onClick = { confirmDelete = false; vm.deleteSelected() }, danger = true)
+                    SecondaryButton(stringResource(R.string.delete), onClick = { confirmDelete = false; history.deleteSelected() }, danger = true)
                     SecondaryButton(stringResource(R.string.cancel), onClick = { confirmDelete = false })
                 }
             }
@@ -239,7 +240,7 @@ private fun LoadedHistory(vm: MainViewModel) {
  * them over the differing ones, or replace the whole history with the new file.
  */
 @Composable
-private fun MergeDialog(p: PendingMerge, h: ImportUi, onChoose: (MergeMode) -> Unit, onCancel: () -> Unit) {
+private fun MergeDialog(p: PendingMerge, onChoose: (MergeMode) -> Unit, onCancel: () -> Unit) {
     val dateFormat = rememberDateFormat("dMMMyyyy")
     val zone = ZoneId.systemDefault()
     XpDialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {

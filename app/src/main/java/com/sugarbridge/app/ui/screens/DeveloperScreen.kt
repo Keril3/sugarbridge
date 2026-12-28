@@ -1,12 +1,8 @@
 package com.sugarbridge.app.ui.screens
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.os.PersistableBundle
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,8 +41,10 @@ import com.sugarbridge.app.debug.DevFix
 import com.sugarbridge.app.debug.LogEntry
 import com.sugarbridge.app.debug.StatusLine
 import com.sugarbridge.app.debug.collectStatus
+import com.sugarbridge.app.debug.copyLog
 import com.sugarbridge.app.debug.hasUsageAccess
 import com.sugarbridge.app.debug.samsungHealthEvents
+import com.sugarbridge.app.debug.shareLog
 import com.sugarbridge.app.health.SAMSUNG_HEALTH_PACKAGE
 import com.sugarbridge.app.settings.AppSettings
 import com.sugarbridge.app.sync.LiveSyncService
@@ -64,11 +63,13 @@ import com.sugarbridge.app.ui.components.XpMarquee
 import com.sugarbridge.app.ui.components.XpWindow
 import com.sugarbridge.app.ui.theme.LocalXp
 import com.sugarbridge.app.ui.theme.Tenshi
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val SHOWN_ENTRIES = 200
@@ -82,6 +83,7 @@ fun DeveloperDialog(vm: MainViewModel, actions: AppActions, onDismiss: () -> Uni
     XpDialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         SkyBackground {
             val context = LocalContext.current
+            val scope = rememberCoroutineScope()
             var round by remember { mutableIntStateOf(0) }
             LaunchedEffect(Unit) {
                 while (true) {
@@ -135,7 +137,7 @@ fun DeveloperDialog(vm: MainViewModel, actions: AppActions, onDismiss: () -> Uni
                             PrimaryButton(stringResource(R.string.dev_usage_grant), onClick = actions::openUsageAccess, modifier = Modifier.fillMaxWidth())
                             // an app installed from an APK gets this switch greyed out until "restricted settings" are allowed
                             Hint(stringResource(R.string.dev_usage_restricted))
-                            SecondaryButton(stringResource(R.string.dev_app_info), onClick = { openSafely(context, appInfo(context)) }, modifier = Modifier.fillMaxWidth())
+                            SecondaryButton(stringResource(R.string.dev_app_info), onClick = actions::openAppInfo, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -172,15 +174,15 @@ fun DeveloperDialog(vm: MainViewModel, actions: AppActions, onDismiss: () -> Uni
                             vm.updateSettings { it.copy(logDays = days) }
                             round++   // reading the log again drops what is now too old
                         },
-                        onCopy = {
-                            val clip = ClipData.newPlainText("SugarBridge", report(status, log))
-                            // the log has glucose values in it: Android doesn't show it in its clipboard preview
-                            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)   // Android confirms it itself
-                        },
+                        onCopy = { scope.launch { copyLog(context, status, log) } },
                         onShare = {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report(status, log))
-                            context.startActivity(Intent.createChooser(send, null))
+                            scope.launch {
+                                try {
+                                    shareLog(context, status, log)
+                                } catch (e: IOException) {   // no space left for the file, say
+                                    vm.messages.sayError(R.string.msg_error, e)
+                                }
+                            }
                         },
                         onClear = {
                             DebugLog.clear(context)
@@ -229,10 +231,6 @@ private fun FixButton(fix: DevFix, actions: AppActions, refresh: () -> Unit) {
         refresh()
     }, modifier = Modifier.fillMaxWidth())
 }
-
-/** SugarBridge's page in Android's settings: there "⋮ → Allow restricted settings" unlocks usage access. */
-private fun appInfo(context: Context) =
-    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
 
 private fun openSafely(context: Context, intent: Intent) {
     try {
@@ -333,10 +331,6 @@ private fun kindColor(kind: String, accent: Color): Color = when (kind) {
     "phone" -> Tenshi.High
     else -> accent
 }
-
-/** The status and the log as text, for a bug report. */
-private fun report(status: List<StatusLine>, log: List<LogEntry>): String =
-    status.joinToString("\n") { "${it.label}: ${it.value}" } + "\n\n" + DebugLog.format(log)
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val DAY_TIME = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")

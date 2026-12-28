@@ -3,7 +3,10 @@ package com.sugarbridge.app.glucose
 import com.sugarbridge.app.libre.parseReading
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.util.Locale
 
 class ReadingTest {
@@ -33,6 +36,17 @@ class ReadingTest {
     fun textWithoutTrendHasNoExtraSpaces() {
         val r = parseReading(item("10/8/2026 6:00:00 PM", 115))
         assertEquals("6,4 mmol/L", r.text("mmol/L", GlucoseUnit.MMOL, Locale.forLanguageTag("de")))
+    }
+
+    // --- current or old ---
+
+    @Test
+    fun afterTenMinutesAValueIsNoLongerTheCurrentOne() {
+        val at = Instant.parse("2026-12-28T10:00:00Z")
+        val r = Reading(at, 115.0, 4)
+        assertFalse(r.isStale(at.plusSeconds(600)))
+        assertTrue(r.isStale(at.plusSeconds(601)))
+        assertFalse("a phone whose clock runs behind", r.isStale(at.minusSeconds(120)))
     }
 
     // --- units and the target range ---

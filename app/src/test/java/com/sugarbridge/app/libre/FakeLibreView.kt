@@ -22,6 +22,7 @@ class FakeLibreView(
     val values = mutableListOf(110.0, 112.0, 115.0)   // mg/dL: history + the current value
     var expireNext = false     // the next request with a token gets 401
     var limitNext = false      // the next request gets 429
+    var patient = PATIENT      // the only id the server knows a graph for
     var connections = JSONArray().put(JSONObject().put("patientId", PATIENT).put("firstName", "Me"))
     var minVersion: String? = null    // the server requires at least this app version
     var alwaysAskVersion = false      // …and asks for it even when it is already sent (a broken API)
@@ -55,9 +56,15 @@ class FakeLibreView(
         }
         return when (uri.path) {
             "/llu/connections" -> ok(connections)
-            "/llu/connections/$PATIENT/graph" -> ok(graph())
+            "/llu/connections/$patient/graph" -> ok(graph())
             else -> HttpResponse(404, "")
         }
+    }
+
+    /** The connection was removed in LibreLink and made anew: it has another id, and the old one is unknown. */
+    fun connectAnew(id: String) {
+        patient = id
+        connections = JSONArray().put(JSONObject().put("patientId", id).put("firstName", "Me"))
     }
 
     private fun ok(data: Any) = HttpResponse(200, JSONObject().put("status", 0).put("data", data).toString())

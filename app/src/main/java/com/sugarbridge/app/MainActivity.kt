@@ -30,6 +30,7 @@ import com.sugarbridge.app.health.WRITE_GLUCOSE
 import com.sugarbridge.app.health.healthConnectSettingsIntent
 import com.sugarbridge.app.health.healthConnectState
 import com.sugarbridge.app.health.healthConnectStoreIntent
+import com.sugarbridge.app.libre.Libre
 import com.sugarbridge.app.libreview.LibreViewActivity
 import com.sugarbridge.app.local.LibreNotificationListener
 import com.sugarbridge.app.settings.minuteModeOff
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     Toast.makeText(this, R.string.msg_hc_no_dialog, Toast.LENGTH_LONG).show()
                     openHealthConnect()
                 }
-                else -> vm.notify(R.string.msg_hc_denied)
+                else -> vm.messages.say(R.string.msg_hc_denied)
             }
         }
 
@@ -78,16 +79,17 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private val libreView =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            result.data?.getStringExtra(LibreViewActivity.EXTRA_PATH)?.let(vm::importFile)
+            result.data?.getStringExtra(LibreViewActivity.EXTRA_PATH)?.let(vm.history::importFile)
         }
 
     private val csvPicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importUri) }
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm.history::importUri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         lifecycleScope.launch(Dispatchers.IO) {   // safe to call on every start; not on the thread that draws the first screen
+            Libre.client(this@MainActivity)       // that screen waits for the account, which takes the Keystore a while: a head start
             createNotificationChannels(this@MainActivity)
             scheduleSync(this@MainActivity)
             scheduleUpdateChecks(this@MainActivity)
@@ -137,10 +139,10 @@ class MainActivity : ComponentActivity(), AppActions {
         if (intent?.component?.className == INTERNAL_ENTRY) {
             when (intent.action) {
                 Updater.ACTION_INSTALL_STATUS -> onInstallStatus(intent)
-                UpdateOffer.ACTION_OFFER -> vm.showUpdateOffer()
+                UpdateOffer.ACTION_OFFER -> vm.updates.showOffer()
                 UpdateOffer.ACTION_INSTALL -> {   // "Download and install" in the notification
-                    vm.showUpdateOffer()
-                    vm.closeUpdateOffer()
+                    vm.updates.showOffer()
+                    vm.updates.closeOffer()
                     installUpdate()
                 }
             }
@@ -158,7 +160,7 @@ class MainActivity : ComponentActivity(), AppActions {
             Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             else -> null
         }
-        if (uri != null) vm.importUri(uri)
+        if (uri != null) vm.history.importUri(uri)
     }
 
     override fun requestHealthPermission() {
@@ -191,9 +193,9 @@ class MainActivity : ComponentActivity(), AppActions {
     /** Installing needs the "install unknown apps" permission once; Android's settings screen grants it. */
     override fun installUpdate() {
         if (Updater.canInstall(this)) {
-            vm.installUpdate()
+            vm.updates.install()
         } else {
-            vm.notify(R.string.update_allow_unknown)
+            vm.messages.say(R.string.update_allow_unknown)
             open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
         }
     }
@@ -205,7 +207,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let(::open)
             PackageInstaller.STATUS_SUCCESS -> Unit   // Android restarts the app in its new version
             PackageInstaller.STATUS_FAILURE_ABORTED -> Unit   // the person said no
-            else -> vm.updateFailed(
+            else -> vm.updates.refused(
                 conflict = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, 0) == PackageInstaller.STATUS_FAILURE_CONFLICT,
                 detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty(),
             )
@@ -260,9 +262,9 @@ class MainActivity : ComponentActivity(), AppActions {
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            vm.notify(R.string.msg_no_app)
+            vm.messages.say(R.string.msg_no_app)
         } catch (e: SecurityException) {
-            vm.notify(R.string.msg_not_allowed)
+            vm.messages.say(R.string.msg_not_allowed)
         }
     }
 

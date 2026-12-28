@@ -27,11 +27,11 @@ import androidx.compose.ui.unit.dp
 import com.sugarbridge.app.MainViewModel
 import com.sugarbridge.app.R
 import com.sugarbridge.app.UiState
-import com.sugarbridge.app.UpdateUi
 import com.sugarbridge.app.glucose.GlucoseLevel
 import com.sugarbridge.app.glucose.GmiResult
 import com.sugarbridge.app.glucose.Reading
 import com.sugarbridge.app.glucose.formatGlucose
+import com.sugarbridge.app.glucose.isStale
 import com.sugarbridge.app.glucose.levelOf
 import com.sugarbridge.app.settings.AppSettings
 import com.sugarbridge.app.ui.AppActions
@@ -58,6 +58,7 @@ import com.sugarbridge.app.ui.rememberClockFormat
 import com.sugarbridge.app.ui.theme.LocalXp
 import com.sugarbridge.app.ui.theme.Tenshi
 import com.sugarbridge.app.ui.theme.color
+import com.sugarbridge.app.update.UpdateUi
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -84,7 +85,7 @@ fun HomeScreen(vm: MainViewModel, actions: AppActions) {
             OutlinedTitle(greeting().uppercase(currentLocale()), style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = MaterialTheme.typography.headlineSmall.letterSpacing * 4))
             Text(stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodySmall, color = LocalXp.current.text)
         }
-        UpdateBanner(vm.update, actions)
+        UpdateBanner(vm.updates.state, actions)
         if (ui.canWrite == false) {
             XpWindow(stringResource(R.string.home_permission_title)) {
                 Text(stringResource(R.string.home_permission_text), style = MaterialTheme.typography.bodyMedium)
@@ -193,10 +194,9 @@ private fun GlucoseHero(latest: Reading?, s: AppSettings, now: Instant) {
         }
         if (latest != null) {
             val time = latest.time.atZone(ZoneId.systemDefault()).format(rememberClockFormat())
-            val age = Duration.between(latest.time, now)
             DottedDivider()
-            Hint(stringResource(R.string.home_reading_at, time, ago(age)))
-            if (age > Duration.ofMinutes(10)) {
+            Hint(stringResource(R.string.home_reading_at, time, ago(Duration.between(latest.time, now))))
+            if (latest.isStale(now)) {
                 Text(stringResource(R.string.home_stale), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
