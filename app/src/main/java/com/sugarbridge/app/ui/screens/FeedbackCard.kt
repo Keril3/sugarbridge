@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,7 +56,7 @@ private fun ContactRow(c: Contact, actions: AppActions) {
         Icon(painterResource(c.icon), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f)) {
             Text(c.name, style = MaterialTheme.typography.labelMedium, color = xp.textMuted)
-            Text(c.value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(min = 0.dp))
+            Text(c.value, style = MaterialTheme.typography.bodyMedium)
         }
         LinkButton(stringResource(c.linkLabel), onClick = { actions.openLink(c.url) })
     }

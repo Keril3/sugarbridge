@@ -229,8 +229,23 @@ class LibreClient(
         return list.getJSONObject(0).getString("patientId").also { patientId = it }
     }
 
-    private fun fetchGraph(): List<Reading> =
-        parseGraph(get("/llu/connections/${findPatient()}/graph").getJSONObject("data"))
+    /**
+     * The readings of the connection. Its id is looked up once and kept, for weeks in minute mode; the connection may be
+     * removed and made anew meanwhile, with another id. So when the kept one brings nothing, it is looked up again.
+     */
+    private fun fetchGraph(): List<Reading> {
+        val kept = patientId != null
+        val readings = try {
+            parseGraph(get("/llu/connections/${findPatient()}/graph").getJSONObject("data"))
+        } catch (e: Exception) {
+            val unknownId = e is JSONException || (e is ServerError && e.code in 400..499)
+            if (!kept || !unknownId) throw e
+            patientId = null
+            return fetchGraph()   // once: the id is a new one now
+        }
+        if (readings.isEmpty()) patientId = null   // no sensor for 12 hours, or no such connection: the next ask will tell
+        return readings
+    }
 
     /** Readings for the last ~12 hours plus the current one, by time. If the token expired, signs in again once. */
     @Synchronized
@@ -248,4 +263,4 @@ private fun jsonOrNull(body: String): JSONObject? = try {
     null
 }
 
-private fun retryAfter(resp: HttpResponse): Int = resp.headers["retry-after"]?.toIntOrNull() ?: 60
+private fun retryAfter(resp: HttpResponse): Int = resp.headers["retry-after"]?.toIntOrNull()?.coerceAtLeast(0) ?: 60

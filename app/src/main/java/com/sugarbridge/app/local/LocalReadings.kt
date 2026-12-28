@@ -3,16 +3,13 @@ package com.sugarbridge.app.local
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.health.connect.client.HealthConnectClient
 import com.sugarbridge.app.debug.DebugLog
 import com.sugarbridge.app.glucose.Reading
-import com.sugarbridge.app.health.HealthConnectState
-import com.sugarbridge.app.health.WRITE_GLUCOSE
-import com.sugarbridge.app.health.healthConnectState
-import com.sugarbridge.app.health.toRecord
+import com.sugarbridge.app.health.insertReadings
 import com.sugarbridge.app.libreview.HistoryStore
 import com.sugarbridge.app.settings.SettingsStore
 import com.sugarbridge.app.sync.SyncStore
+import com.sugarbridge.app.sync.checkHealthConnect
 import com.sugarbridge.app.sync.withSyncLock
 import java.time.Instant
 import java.time.ZoneId
@@ -37,10 +34,8 @@ object LocalReadings {
             val state = store.state()
             val fresh = state.fresh(listOf(reading), now)
             if (fresh.isNotEmpty()) {
-                if (healthConnectState(context) != HealthConnectState.AVAILABLE) error("Health Connect is not available")
-                val hc = HealthConnectClient.getOrCreate(context)
-                if (WRITE_GLUCOSE !in hc.permissionController.getGrantedPermissions()) error("no permission to write glucose")
-                hc.insertRecords(fresh.map { it.toRecord() })
+                checkHealthConnect(context)
+                insertReadings(context, fresh)
                 store.saveState(state.after(fresh, now))
             }
             store.saveLocal(reading, source, now)   // the screens and minute mode's notification redraw on it

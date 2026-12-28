@@ -18,6 +18,7 @@ import com.sugarbridge.app.sync.minuteKey
 import com.sugarbridge.app.sync.recordIdFor
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
 const val SAMSUNG_HEALTH_PACKAGE = "com.sec.android.app.shealth"
@@ -75,12 +76,23 @@ fun Reading.toRecord() = BloodGlucoseRecord(
 )
 
 /**
+ * Health Connect answers within a second or two. One that never does, its module being updated under it, say, must not
+ * hold a sync, and with it every later one, for good.
+ */
+private suspend fun <T : Any> answer(withinMs: Long = 60_000, ask: suspend () -> T): T =
+    withTimeoutOrNull(withinMs) { ask() } ?: error("Health Connect doesn't answer")
+
+/**
  * Minutes for which SugarBridge has already written glucose. Health Connect returns an app's own records without
  * the read permission; an older one, as Android 14 comes without its updates, only those of the last 30 days.
+ * With [among] only those of these minutes: minute mode leaves half a million records a year.
  */
-suspend fun ownMinuteKeys(context: Context, from: Instant, to: Instant): Set<Long> {
+suspend fun ownMinuteKeys(context: Context, from: Instant, to: Instant, among: Set<Long>? = null): Set<Long> {
     val keys = HashSet<Long>()
-    forEachOwnGlucose(context, from, to) { time, _ -> keys += minuteKey(time) }
+    forEachOwnGlucose(context, from, to) { time, _ ->
+        val key = minuteKey(time)
+        if (among == null || key in among) keys += key
+    }
     return keys
 }
 
@@ -89,15 +101,14 @@ suspend fun forEachOwnGlucose(context: Context, from: Instant, to: Instant, acti
     val hc = HealthConnectClient.getOrCreate(context)
     var page: String? = null
     do {
-        val response = hc.readRecords(
-            ReadRecordsRequest(
-                recordType = BloodGlucoseRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(from, to),
-                dataOriginFilter = setOf(DataOrigin(context.packageName)),
-                pageSize = 5000,
-                pageToken = page,
-            )
+        val request = ReadRecordsRequest(
+            recordType = BloodGlucoseRecord::class,
+            timeRangeFilter = TimeRangeFilter.between(from, to),
+            dataOriginFilter = setOf(DataOrigin(context.packageName)),
+            pageSize = 5000,
+            pageToken = page,
         )
+        val response = answer { hc.readRecords(request) }
         // that older Health Connect answers a request for records older than 30 days with recent ones instead:
         // whatever lies outside the period asked for is left out, so every caller gets only what it asked for
         response.records.forEach { if (!it.time.isBefore(from) && it.time.isBefore(to)) action(it.time, it.level.inMilligramsPerDeciliter) }
@@ -110,7 +121,7 @@ suspend fun insertReadings(context: Context, readings: List<Reading>, onProgress
     val hc = HealthConnectClient.getOrCreate(context)
     var done = 0
     for (chunk in readings.chunked(500)) {
-        hc.insertRecords(chunk.map { it.toRecord() })
+        answer { hc.insertRecords(chunk.map { it.toRecord() }) }
         done += chunk.size
         onProgress(done)
     }
@@ -122,5 +133,8 @@ suspend fun insertReadings(context: Context, readings: List<Reading>, onProgress
  * the period ends a millisecond earlier, and no reading's time is finer than a millisecond.
  */
 suspend fun deleteOwnGlucose(context: Context, from: Instant, to: Instant) {
-    HealthConnectClient.getOrCreate(context).deleteRecords(BloodGlucoseRecord::class, TimeRangeFilter.between(from, to.minusMillis(1)))
+    val hc = HealthConnectClient.getOrCreate(context)
+    answer(withinMs = 5 * 60_000) {   // years of records take longer
+        hc.deleteRecords(BloodGlucoseRecord::class, TimeRangeFilter.between(from, to.minusMillis(1)))
+    }
 }

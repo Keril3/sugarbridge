@@ -247,7 +247,7 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { vm.ui.signedIn && vm.ui.canWrite != null }
         compose.onNodeWithText(text(R.string.tab_now)).assertExists()   // the screen really is in this language
         shot(language, "home")
-        scenario.onActivity { vm.notify(R.string.msg_nothing_new) }   // what "Sync now" says: a small window of its own
+        scenario.onActivity { vm.messages.say(R.string.msg_nothing_new) }   // what "Sync now" says: a small window of its own
         compose.onNodeWithTag("popup").assertExists()
         shot(language, "popup")
         compose.onNodeWithTag("popup").performClick()   // a tap closes it
@@ -272,8 +272,8 @@ class ScreenshotTest {
         shot(language, "history_empty")
 
         val file = File(context.cacheDir, "demo.csv").apply { writeText(demoCsv()) }
-        scenario.onActivity { vm.importFile(file.absolutePath) }
-        compose.waitUntil(20_000) { vm.history.loaded && !vm.history.busy }
+        scenario.onActivity { vm.history.importFile(file.absolutePath) }
+        compose.waitUntil(20_000) { vm.history.shown.loaded && !vm.history.shown.busy }
         shot(language, "history")
 
         // the history chart opens full screen; a finger picks a point with its date
@@ -288,9 +288,9 @@ class ScreenshotTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("days-header"))   // further down the list
         shot(language, "history_days")
         compose.onNodeWithTag("select-all").performClick()
-        compose.waitUntil(5_000) { vm.history.selected.isNotEmpty() }
+        compose.waitUntil(5_000) { vm.history.shown.selected.isNotEmpty() }
         compose.onNodeWithTag("select-none").performClick()
-        compose.waitUntil(5_000) { vm.history.selected.isEmpty() }
+        compose.waitUntil(5_000) { vm.history.shown.selected.isEmpty() }
         scenario.onActivity { vm.updateSettings { it.copy(theme = ThemeMode.DARK) } }
         shot(language, "history_days_night")
         scenario.onActivity { vm.updateSettings { it.copy(theme = ThemeMode.LIGHT) } }
@@ -308,12 +308,12 @@ class ScreenshotTest {
         compose.onNodeWithTag("view-loaded").assertExists()
         shot(language, "history_start")
         // a new export over the loaded history asks how to combine them
-        scenario.onActivity { vm.importFile(File(context.cacheDir, "demo.csv").apply { writeText(demoCsv()) }.absolutePath) }
-        compose.waitUntil(20_000) { vm.pendingMerge != null }
+        scenario.onActivity { vm.history.importFile(File(context.cacheDir, "demo.csv").apply { writeText(demoCsv()) }.absolutePath) }
+        compose.waitUntil(20_000) { vm.history.pendingMerge != null }
         compose.onNodeWithTag("merge-add").assertExists()
         shot(language, "merge")
         compose.onNodeWithTag("merge-add").performClick()
-        compose.waitUntil(20_000) { vm.pendingMerge == null && vm.historyOpen }
+        compose.waitUntil(20_000) { vm.history.pendingMerge == null && vm.history.open }
 
         // settings in four tabs, each starting at its top
         compose.onNodeWithText(text(R.string.tab_settings)).performClick()
@@ -408,7 +408,7 @@ class ScreenshotTest {
 
         // from the 12-hour chart straight to the loaded history
         compose.onNodeWithTag("all-history").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(5_000) { vm.historyOpen }
+        compose.waitUntil(5_000) { vm.history.open }
         compose.onNodeWithTag("history-chart").assertExists()
         compose.onNodeWithText(text(R.string.tab_now)).performClick()
 
@@ -432,11 +432,11 @@ class ScreenshotTest {
             )
         }
         scenario.onActivity { vm.updateSettings { it.copy(autoUpdateCheck = true) } }
-        compose.waitUntil(10_000) { vm.updateOffer != null }
+        compose.waitUntil(10_000) { vm.updates.offer != null }
         compose.onNodeWithTag("update-offer").assertExists()
         shot(language, "update_offer")
         compose.onNodeWithText(text(R.string.update_later)).performClick()
-        compose.waitUntil(5_000) { vm.updateOffer == null }
+        compose.waitUntil(5_000) { vm.updates.offer == null }
         assertTrue("offered again", !UpdateOffer.shouldOffer(context, vm.ui.settings, Updater.known(context)!!))
         scenario.close()
         File(context.filesDir, "shots/$language/cut.txt").writeText(cut.distinct().joinToString("\n"))

@@ -39,7 +39,6 @@ class XpColors(
     val statusBorder: Color,
     val accent: Color,                // links, selected items
     val dots: Color,                  // dotted lines between rows
-    val floaterStar: Color,
     val shadow: Color,
     val starry: Boolean = true,       // the field of dots and the tint; the low vision look has a plain background
     // glossy buttons: the main one, the light one, the small one with a chain; blue like on the site
@@ -48,7 +47,6 @@ class XpColors(
     val buttonText: Color = Color(0xFF0A2A52),   // glossy buttons stay light at night too, like on the site
     val secondaryGloss: List<Color> = listOf(Color.White, Color(0xFFDCEBF7)),
     val secondaryBorder: Color = Color(0xFF7FA7D4),
-    val smallButtonGloss: List<Color> = listOf(Color(0xFFF2F8FF), Color(0xFF9FC3E8)),
     val smallButtonBorder: Color = Color(0xFF5A86B8),
     val meter: Color = Color(0xFF4FA8E8),       // the blocks of a progress bar
 )
@@ -64,7 +62,6 @@ val LightXp = XpColors(
     statusBorder = Color.White,
     accent = Color(0xFF1C5FC4),
     dots = Color(0xFF4FA8E8),
-    floaterStar = Color(0xFF3C82D6),
     shadow = Color(0x4D14468C),
 )
 
@@ -79,7 +76,6 @@ val DarkXp = XpColors(
     statusBorder = Color(0x80AAD2FF),
     accent = Color(0xFF9DC3FF),
     dots = Color(0xFF6F8FEA),
-    floaterStar = Color(0xFFE3EEFF),
     shadow = Color(0x73000000),
 )
 
@@ -98,7 +94,6 @@ val NeutralLightXp = XpColors(
     statusBorder = Color(0xFFD6D2CA),
     accent = Color(0xFF4D6B78),
     dots = Color(0xFFB4AEA4),
-    floaterStar = Color(0xFF8A8478),
     shadow = Color(0x26000000),
     starry = false,
     buttonGloss = listOf(Color(0xFFFBFAF8), Color(0xFFEFECE7), Color(0xFFE2DED7), Color(0xFFD5D0C7)),
@@ -106,7 +101,6 @@ val NeutralLightXp = XpColors(
     buttonText = Color(0xFF2E2D2B),
     secondaryGloss = listOf(Color(0xFFFFFFFF), Color(0xFFF0EEEA)),
     secondaryBorder = Color(0xFFBDB7AC),
-    smallButtonGloss = listOf(Color(0xFFFBFAF8), Color(0xFFE2DED7)),
     smallButtonBorder = Color(0xFF9D978C),
     meter = Color(0xFF6E8B98),
 )
@@ -122,7 +116,6 @@ val NeutralDarkXp = XpColors(
     statusBorder = Color(0xFF45464B),
     accent = Color(0xFF9FB6C1),
     dots = Color(0xFF55575C),
-    floaterStar = Color(0xFF8E8C88),
     shadow = Color(0x66000000),
     starry = false,
     buttonGloss = listOf(Color(0xFF45474C), Color(0xFF3C3E42), Color(0xFF36383C), Color(0xFF303236)),
@@ -130,7 +123,6 @@ val NeutralDarkXp = XpColors(
     buttonText = Color(0xFFE3E1DC),
     secondaryGloss = listOf(Color(0xFF35373B), Color(0xFF2D2F33)),
     secondaryBorder = Color(0xFF4D5055),
-    smallButtonGloss = listOf(Color(0xFF3C3E42), Color(0xFF303236)),
     smallButtonBorder = Color(0xFF63666C),
     meter = Color(0xFF7F99A5),
 )
@@ -147,7 +139,6 @@ val LightContrastXp = XpColors(
     statusBorder = Color(0xFF0B1630),
     accent = Color(0xFF0B47A8),
     dots = Color(0xFF1F5FBF),
-    floaterStar = Color(0xFF0B47A8),
     shadow = Color(0x4D000000),
     starry = false,
 )
@@ -163,14 +154,12 @@ val DarkContrastXp = XpColors(
     statusBorder = Color(0xFFE3EEFF),
     accent = Color(0xFFB5D3FF),
     dots = Color(0xFF8FA9F0),
-    floaterStar = Color.White,
     shadow = Color(0x99000000),
     starry = false,
 )
 
 /** Colors that are the same in both themes. */
 object Tenshi {
-    val Pink = Color(0xFFFFC9E8)
     val PinkDeep = Color(0xFFE0559A)
     val DangerBorder = Color(0xFFA82020)
     val DangerGloss = listOf(Color(0xFFFFE3E0), Color(0xFFFF9A90))

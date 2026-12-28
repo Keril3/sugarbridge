@@ -86,10 +86,15 @@ fun nextPollMillis(everyMs: Long, failures: Int, newestAgeMs: Long?): Long =
  * another: when LibreLink uploads several at once, as a sleeping phone lets it now and then, the moment says nothing
  * about the next one, and the asks simply keep their rhythm. Nor does an ask that came late, the phone asleep
  * without "Keep the phone awake": it found the reading, but says nothing about how early it could have.
+ *
+ * A reading that is there took no longer than it is old. So an offset far beyond the newest reading's age, left by a
+ * time of late uploads or by a phone whose clock runs behind the sensor's, is cut down to it: it would put every ask
+ * off by minutes, and each would find a newer reading than the one it aimed at, which teaches nothing. With such a
+ * clock the offset is negative: the readings are there before their time.
  */
 class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
     /** Seconds after a reading's sensor time by which LibreLinkUp has it, as far as the asks tell. */
-    var offsetSeconds: Long = initialOffsetSeconds.coerceIn(MIN_OFFSET_S, MAX_OFFSET_S)
+    var offsetSeconds: Long = initialOffsetSeconds.coerceAtMost(MAX_OFFSET_S)
         private set
 
     /** Whether the next ask is the second one for a reading that wasn't there yet. */
@@ -112,7 +117,7 @@ class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
 
     /**
      * Milliseconds until the next ask, after one made at [askedAt] in which LibreLinkUp's newest reading had the sensor
-     * time [latest], with asks every [everyMs] as set.
+     * time [latest], with asks every [everyMs] as set. At most half a minute longer than that.
      */
     fun next(askedAt: Instant, latest: Instant?, everyMs: Long): Long {
         if (latest == null) {
@@ -141,8 +146,10 @@ class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
                 }
                 // nothing new for longer, or several at once: no telling when the next one comes
             }
-            offsetSeconds = offsetSeconds.coerceIn(MIN_OFFSET_S, MAX_OFFSET_S)
         }
+        val age = Duration.between(latest, askedAt).seconds
+        if (offsetSeconds - age > TOO_LONG_S) offsetSeconds = age
+        offsetSeconds = offsetSeconds.coerceAtMost(MAX_OFFSET_S)
         secondTry = false
         // the first reading expected no sooner than half a minute before the interval is up: the asks keep its pace
         val earliest = askedAt.plusMillis(everyMs - READING_MS / 2)
@@ -170,7 +177,7 @@ class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
         private const val TOLERANCE_MS = 5_000L    // the sensor's clock and its readings' times aren't exact
         private const val EARLIER_S = 1L
         private const val LATER_S = 8L
-        private const val MIN_OFFSET_S = -30L      // the sensor's clock may run ahead of the phone's
+        private const val TOO_LONG_S = 30L         // beyond the newest reading's age: not a little early, but wrong
         private const val MAX_OFFSET_S = 600L
     }
 }

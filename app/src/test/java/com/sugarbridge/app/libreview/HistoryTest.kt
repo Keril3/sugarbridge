@@ -39,6 +39,23 @@ class HistoryTest {
     }
 
     @Test
+    fun theOrderOfTheReadingsDoesNotMatter() {
+        val days = summarizeDays(readings, kaliningrad, 70.0, 180.0)
+        assertEquals(days, summarizeDays(readings.asReversed(), kaliningrad, 70.0, 180.0))
+        assertEquals(days, summarizeDays(listOf(readings[3], readings[0], readings[2], readings[1]), kaliningrad, 70.0, 180.0))
+    }
+
+    /** On October 25, 2026 the clocks in Berlin go back: that day has 25 hours, and each reading stays on its own date. */
+    @Test
+    fun aDayLongerThanTheOthersKeepsItsReadings() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val start = Instant.parse("2026-10-23T22:00:00Z")   // midnight, the 24th
+        val hourly = List(24 + 25 + 24) { Reading(start.plusSeconds(it * 3600L), 100.0, 0) }
+        assertEquals(listOf(24, 25, 24), summarizeDays(hourly, berlin, 70.0, 180.0).map { it.count })
+        assertEquals(25, readingsOnDays(hourly, setOf(LocalDate.of(2026, 10, 25)), berlin).size)
+    }
+
+    @Test
     fun alreadyWrittenMinutesAreCounted() {
         val existing = readings.take(3).map { minuteKey(it.time) }.toSet()
         val days = summarizeDays(readings, kaliningrad, 70.0, 180.0, existing)

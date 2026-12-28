@@ -226,7 +226,9 @@ than every 15 minutes. It can be made quiet (Settings → Sync → "Glucose in t
 sync (every 15 minutes or less often, no notification) would fetch, so turning minute mode on switches
 background sync off. A notice at the bottom of the screen says so and stays until you tap its link to the
 setting or its ✕. When minute mode is turned off, background sync comes back with the interval it had. You can
-also turn it back on yourself: it does no harm, each run fetches the last 12 hours.
+also turn it back on yourself: it does no harm, each run fetches the last 12 hours. Should Android end minute mode
+in the background, a check every 15 minutes notices it, syncs in its place and starts it again as soon as Android
+lets it.
 
 **Why isn't the number in the status bar larger?** Android draws every notification icon in a small square,
 the same for every app, and shrinks a wider picture to fit it. So the number and the arrow share one square, and
@@ -282,6 +284,12 @@ from SugarBridge itself would take it away from LibreLink with its alarms.
 when the phone is online but LibreLinkUp doesn't answer), the last value with its time, and that SugarBridge tries
 again by itself. Every failure is a sentence in the app's language; the technical detail is only in the event
 log (Settings → App → Developer tools).
+
+**Why did the number in the status bar give way to Tenshi-chan?** No new reading has come for more than ten minutes
+(on top of the interval set in Settings): the sensor has ended or is warming up, or LibreLink hasn't uploaded for a
+while. In the status bar nothing would tell an old number from the glucose now, so it leaves it, and the notification
+shows the last value with its time. Check LibreLink then; the number is back with the next reading. (Tenshi-chan also
+stands there when both the number and the arrow are turned off in Settings.)
 
 **Can HbA1c be written to Samsung Health?** No. Health Connect has no record type for HbA1c, only blood
 glucose, and that's what Samsung Health gets from it. Writing to Samsung Health directly requires a Samsung
@@ -344,16 +352,16 @@ example): the tests can't be installed over it, and Gradle may still report succ
 
 ```
 app/src/main/java/com/sugarbridge/app/
-├── MainActivity.kt, MainViewModel.kt  the screen and its state
+├── MainActivity.kt, MainViewModel.kt  the screen, its status and settings
 ├── glucose/     a reading, units, target range, GMI
 ├── libre/       the LibreLinkUp client, response parsing, the account under the Keystore
-├── libreview/   history import: CSV parsing, the site window, per-day summary
+├── libreview/   the history: its state, CSV parsing, merging, the site window, per-day summary
 ├── health/      Health Connect: writing, reading our own records, deleting
 ├── local/       glucose without the internet: LibreLink's notification, Juggluco and xDrip+
 ├── debug/       the event log and the status for the developer tools
 ├── sync/        sync, the background job, the minute service, autostart, errors as codes
 ├── settings/    settings, the theme and the app language
-├── update/      updates from GitHub Releases
+├── update/      updates from GitHub Releases and their state on the screen
 └── ui/          theme and fonts, components (windows, chart, the mascot), screens
 app/src/main/res/values-*/  translations
 app/src/main/res/font/      the fonts, cut to the app's texts by tools/make_fonts.py
@@ -379,14 +387,14 @@ GitHub Actions builds and signs the APK in Releases when a `v*` tag arrives in t
    ```
 3. **Every release:** add the version's section to [CHANGELOG.md](CHANGELOG.md), then
    ```sh
-   git tag v1.16.0
-   git push origin v1.16.0
+   git tag v1.16.1
+   git push origin v1.16.1
    ```
    A few minutes later `SugarBridge.apk` appears in Releases with the notes from the CHANGELOG.
 
 A signed APK can be built locally too: put `sugarbridge.keystore`, `sugarbridge.keystorePassword`,
 `sugarbridge.keyAlias` and `sugarbridge.keyPassword` into `~/.gradle/gradle.properties` (outside the repository)
-and run `./gradlew assembleRelease -Psugarbridge.version=1.16.0`.
+and run `./gradlew assembleRelease -Psugarbridge.version=1.16.1`.
 
 ## Feedback
 

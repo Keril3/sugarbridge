@@ -2,6 +2,66 @@
 
 Newest version first. A version's section becomes the release notes on GitHub.
 
+## 1.16.1 — 2026-12-28
+
+A review of the whole code: glucose that stood still or came late, and a history that could be lost.
+
+Glucose:
+
+- Fixed: minute mode could settle on asking LibreLinkUp only every 2 to 10 minutes. It happened after LibreLink had
+  uploaded late for a while, and on phones whose clock runs a minute or more behind. It now keeps the interval from
+  Settings.
+- Fixed: a notification swiped away came back when the app was opened, and then stood still at the value from before
+  the swipe. Opening the app no longer brings it back, and whatever does, from then on it follows the glucose.
+- A value more than ten minutes old leaves the status bar, where nothing told it from the glucose now. Tenshi-chan
+  takes its place, and the notification shows the last value with its time and asks to check LibreLink.
+- When Android ended minute mode and didn't let it start again, nothing was synced until the app was opened, since
+  minute mode switches the background sync off. A check every 15 minutes now syncs in its place and starts it again.
+- After an outage the background sync goes on with its next round. The wait used to double at every failed try, up to
+  5 hours.
+- When the connection comes back while a request is still failing, minute mode asks again 3 seconds later instead of
+  up to 5 minutes later.
+- Fixed: when Health Connect once didn't answer, every later sync waited for it until the app was restarted. A sync now
+  gives up after a minute.
+- A connection made anew in LibreLink, the sharing turned off and on again, is found without restarting the app.
+- Signing out while a sync is running no longer writes what it brings, and signing in to another account starts with
+  empty screens.
+
+History:
+
+- Fixed: a LibreView export opened from a browser or a file manager could replace the whole kept history without a
+  question, when opening it was what started the app. It was read before the history was back and was taken for the
+  first one. How to merge the two is asked now, as always.
+- An export opened while days are being written or deleted no longer mixes the two histories up, and deleting the
+  history while a file is being read no longer leaves "Reading the history…" on the screen.
+- The arrows under the history chart step by the whole period chosen. At the beginning of the history the steps got
+  shorter, and one back and one forward led to other days.
+
+And also:
+
+- The developer tools' log keeps all the days chosen for it. It was cut at 400 KB, with minute mode sometimes to less
+  than a day. "Share" passes it on as a file: as text, a log of more than a day could be too large for Android, which
+  then closed the app.
+- Fixed: touching a chart with the largest text sizes of the app and of the phone together closed the app.
+- "Stop" on the message minute mode leaves when nobody is signed in takes the message away too.
+- Changing the font, the text size or the days of the log no longer restarts minute mode.
+
+For developers:
+
+- `MainViewModel` is down from 903 lines to 354: the history has its own `HistoryModel`, updates `UpdateModel`, and
+  both speak through `Messages`. `MinuteNotification` draws what `LiveSyncService` posts, and `MinuteWatchWorker` is
+  the check on minute mode.
+- `AskClock` never aims later than the newest reading's own age allows. Against a simulated LibreLinkUp it asked 0.02
+  to 0.5 times a minute with a delay remembered too long or a clock running behind, and asks 1.1 times now, as in the
+  normal case.
+- Every read, write and deletion in Health Connect has a time limit, and the lock that keeps two syncs apart can no
+  longer be lost when a wait for it is cancelled.
+- The account is decrypted while the first screen is being built, and the questions to Android's services on every
+  return to the app are off the main thread. Thinning a history of years for the chart takes a third of the time.
+- 174 unit tests. New device tests: an export that starts the app, a notification that comes back after a swipe, an old
+  reading in the status bar, a sign-out during a sync, "Stop" on a message left behind, minute mode's watch, a log of
+  several days and sharing it.
+
 ## 1.16.0 — 2026-11-18
 
 The glucose catches up with LibreLink sooner.

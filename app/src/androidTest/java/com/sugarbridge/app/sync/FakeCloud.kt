@@ -19,6 +19,9 @@ class FakeCloud(start: Instant = Instant.now()) : HttpTransport {
     /** The cloud out of reach: every request fails the way it does without a working connection. */
     @Volatile var unreachable = false
 
+    /** What else happens on the phone while the cloud answers with the readings. */
+    @Volatile var whileAnswering: () -> Unit = {}
+
     /** A new reading arrived: the current one moves into the history. */
     fun tick(seconds: Long, mgDl: Double) {
         history += current
@@ -32,7 +35,7 @@ class FakeCloud(start: Instant = Instant.now()) : HttpTransport {
                 .put("user", JSONObject().put("id", "e2e-user"))
                 .put("authTicket", JSONObject().put("token", "E2E-TOKEN"))
             "/llu/connections" -> JSONArray().put(JSONObject().put("patientId", "p-1"))
-            "/llu/connections/p-1/graph" -> JSONObject()
+            "/llu/connections/p-1/graph" -> JSONObject().also { whileAnswering() }
                 .put("connection", JSONObject().put("glucoseMeasurement", item(current).put("TrendArrow", 4)))
                 .put("graphData", JSONArray().apply { history.forEach { put(item(it)) } })
             else -> return HttpResponse(404, "")

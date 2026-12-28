@@ -20,23 +20,25 @@ private fun List<Reading>.firstIndexAtOrAfter(t: Instant): Int {
 }
 
 /**
- * At most [points] readings for a chart: the time is cut into equal slices and each slice becomes its average.
- * A slice without readings stays empty, so a gap in the data stays a gap. Shorter lists come back as they are.
+ * At most [points] readings for a chart, out of readings sorted by time: the time is cut into equal slices and each slice
+ * becomes its average. A slice without readings stays empty, so a gap in the data stays a gap. Shorter lists come back as
+ * they are.
  */
 fun downsample(readings: List<Reading>, points: Int): List<Reading> {
     if (readings.size <= points || points < 2) return readings
     val start = readings.first().time.epochSecond
     val span = (readings.last().time.epochSecond - start).coerceAtLeast(1)
-    val slices = LinkedHashMap<Int, MutableList<Reading>>()
+    val counts = IntArray(points)
+    val seconds = LongArray(points)   // since the start, summed up
+    val sums = DoubleArray(points)
     for (r in readings) {
-        val slice = ((r.time.epochSecond - start) * points / (span + 1)).toInt()
-        slices.getOrPut(slice) { ArrayList() } += r
+        val since = r.time.epochSecond - start
+        val slice = (since * points / (span + 1)).toInt()
+        counts[slice]++
+        seconds[slice] += since
+        sums[slice] += r.mgDl
     }
-    return slices.values.map { slice ->
-        Reading(
-            time = Instant.ofEpochSecond(slice.sumOf { it.time.epochSecond } / slice.size),
-            mgDl = slice.sumOf { it.mgDl } / slice.size,
-            trend = 0,
-        )
+    return (0 until points).filter { counts[it] > 0 }.map {
+        Reading(time = Instant.ofEpochSecond(start + seconds[it] / counts[it]), mgDl = sums[it] / counts[it], trend = 0)
     }
 }

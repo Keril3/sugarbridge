@@ -3,13 +3,12 @@ package com.sugarbridge.app.sync
 import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.edit
-import androidx.health.connect.client.HealthConnectClient
 import com.sugarbridge.app.debug.DebugLog
 import com.sugarbridge.app.glucose.Reading
 import com.sugarbridge.app.health.HealthConnectState
-import com.sugarbridge.app.health.WRITE_GLUCOSE
+import com.sugarbridge.app.health.hasGlucosePermission
 import com.sugarbridge.app.health.healthConnectState
-import com.sugarbridge.app.health.toRecord
+import com.sugarbridge.app.health.insertReadings
 import com.sugarbridge.app.libre.Libre
 import com.sugarbridge.app.libreview.HistoryStore
 import com.sugarbridge.app.settings.SettingsStore
@@ -42,12 +41,24 @@ private val syncMutex = Mutex()
  * runs anyway, which is safe: Health Connect keeps one record per minute (see recordIdFor).
  */
 suspend fun <T> withSyncLock(waitMs: Long = 20_000, block: suspend () -> T): T {
-    val locked = withTimeoutOrNull(waitMs) { syncMutex.lock() } != null
+    // noted right after locking, not taken from the timeout's result: the time may run out, or the caller be cancelled, just
+    // after the lock was got, and a lock nobody knows of would stop every later sync for good
+    var locked = false
     try {
+        withTimeoutOrNull(waitMs) {
+            syncMutex.lock()
+            locked = true
+        }
         return block()
     } finally {
         if (locked) syncMutex.unlock()
     }
+}
+
+/** Readings can be written, or else [SyncBlocked] says what is in the way: no Health Connect or no permission. */
+suspend fun checkHealthConnect(context: Context) {
+    if (healthConnectState(context) != HealthConnectState.AVAILABLE) throw SyncBlocked(Problem.Code.NO_HEALTH_CONNECT)
+    if (!hasGlucosePermission(context)) throw SyncBlocked(Problem.Code.NO_PERMISSION)
 }
 
 /**
@@ -55,22 +66,19 @@ suspend fun <T> withSyncLock(waitMs: Long = 20_000, block: suspend () -> T): T {
  * main thread, whoever asks: it decrypts the account and reads and writes files, and the screen would stutter.
  */
 suspend fun syncOnce(context: Context): SyncResult = withContext(Dispatchers.IO) { syncMutex.withLock {
-    if (healthConnectState(context) != HealthConnectState.AVAILABLE) throw SyncBlocked(Problem.Code.NO_HEALTH_CONNECT)
-    val hc = HealthConnectClient.getOrCreate(context)
-    if (WRITE_GLUCOSE !in hc.permissionController.getGrantedPermissions()) throw SyncBlocked(Problem.Code.NO_PERMISSION)
+    checkHealthConnect(context)
     val libre = Libre.client(context) ?: throw SyncBlocked(Problem.Code.SIGNED_OUT)
     val fetchStart = SystemClock.elapsedRealtime()
     val readings = libre.readings()
+    // signed out, perhaps in to another account, while LibreLinkUp was answering: these readings have no place any more
+    if (Libre.client(context) !== libre) throw SyncBlocked(Problem.Code.SIGNED_OUT)
     val writeStart = SystemClock.elapsedRealtime()
 
     val store = SyncStore(context)
     val state = store.state()
     val now = Instant.now()
     val fresh = state.fresh(readings, now)
-    if (fresh.isNotEmpty()) {
-        // 12 hours hold far fewer than 1000 readings, the Health Connect limit for one insert
-        hc.insertRecords(fresh.map { it.toRecord() })
-    }
+    insertReadings(context, fresh)
     // the order matters: first the records, then the state; if it fails in between, the record ids make a retry safe
     store.saveState(state.after(fresh, now))
     // the kept history grows by itself if asked to; before the success, which tells the screens to look again
@@ -185,7 +193,7 @@ class SyncStore(context: Context) {
 
     /** Whether an app on the phone brought a reading lately: then the screens keep its glucose. */
     fun localRecent(now: Instant = Instant.now()): Boolean =
-        prefs.getLong("local_at", 0).let { it > 0 && now.toEpochMilli() - it <= LOCAL_RECENT_MS }
+        prefs.getLong("local_at", 0).let { it > 0 && now.toEpochMilli() - it in 0..LOCAL_RECENT_MS }
 
     /**
      * An Abbott notification without a glucose value: its first line is kept to show in Settings. Returns

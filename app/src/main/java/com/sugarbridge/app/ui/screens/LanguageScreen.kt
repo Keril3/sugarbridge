@@ -6,6 +6,7 @@ import android.os.LocaleList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,7 +76,7 @@ fun LanguageScreen(onContinue: (String?) -> Unit) {
     ) {
         Mascot(Mood.HAPPY, size = 130.dp)
         OutlinedTitle("SugarBridge", style = MaterialTheme.typography.displaySmall)
-        XpWindow(preview.getString(R.string.language_title), bodyPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 8.dp)) {
+        XpWindow(preview.getString(R.string.language_title), bodyPadding = PaddingValues(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 8.dp)) {
             Column {
                 LanguageRow(preview.getString(R.string.language_system), phone, selected = chosen == null) { chosen = null }
                 LANGUAGES.forEach { language ->

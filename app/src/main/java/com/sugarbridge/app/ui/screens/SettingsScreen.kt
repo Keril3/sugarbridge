@@ -72,6 +72,7 @@ import com.sugarbridge.app.ui.theme.LocalXp
 import com.sugarbridge.app.ui.theme.Tenshi
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The tabs of Settings: what keeps the glucose coming, how it is shown, how the app looks, the app itself. */
@@ -309,7 +310,7 @@ private fun LookTab(vm: MainViewModel, actions: AppActions) {
         Text(stringResource(R.string.settings_text_size), style = MaterialTheme.typography.bodyLarge)
         ChoiceRow(
             options = AppSettings.TEXT_SCALES,
-            selected = AppSettings.TEXT_SCALES.minBy { kotlin.math.abs(it - s.textScale) },
+            selected = AppSettings.TEXT_SCALES.minBy { abs(it - s.textScale) },
             label = {
                 stringResource(
                     when (AppSettings.TEXT_SCALES.indexOf(it)) {
@@ -426,7 +427,7 @@ private fun LanguageCard(actions: AppActions) {
 private fun AboutCard(vm: MainViewModel, actions: AppActions) {
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    val update = vm.update
+    val update = vm.updates.state
     XpWindow(stringResource(R.string.settings_about_title)) {
         Text(stringResource(R.string.settings_version, version), style = MaterialTheme.typography.bodyLarge)
         val release = update.available
@@ -446,7 +447,7 @@ private fun AboutCard(vm: MainViewModel, actions: AppActions) {
         ButtonRow {
             SecondaryButton(
                 if (update.checking) stringResource(R.string.update_checking) else stringResource(R.string.update_check),
-                onClick = { vm.checkForUpdate() },
+                onClick = { vm.updates.check() },
                 enabled = !update.checking && progress == null,
             )
             SecondaryButton("GitHub", onClick = actions::openGitHub, icon = R.drawable.ic_link_chain)

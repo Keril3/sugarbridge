@@ -84,13 +84,14 @@ object LibreViewCsv {
 
         val numbers = raw.map { parseNumber(it.value) }
         val unit = columns.unit ?: guessUnit(numbers.filterNotNull())
-        val formatter = pickFormatter(raw.map { normalizeTime(it.time) })
+        val times = raw.map { normalizeTime(it.time) }
+        val formatter = pickFormatter(times)
 
         var skipped = 0
         val readings = ArrayList<Reading>(raw.size)
         raw.forEachIndexed { i, r ->
             val number = numbers[i]
-            val time = formatter?.let { parseTime(normalizeTime(r.time), it) }
+            val time = formatter?.let { parseTime(times[i], it) }
             val mgDl = number?.let { if (unit == GlucoseUnit.MMOL) it * MGDL_PER_MMOL else it }
             // Libre measures 40–500 mg/dL; a day or two ahead may be another time zone, further is a broken date
             if (time == null || mgDl == null || mgDl !in 10.0..600.0 || time.year < FIRST_YEAR || time.toLocalDate().isAfter(today.plusDays(2))) {
@@ -230,18 +231,16 @@ object LibreViewCsv {
 
     private fun normalizeTime(text: String) = text.trim().replace('\u00A0', ' ').replace(SPACES, " ")
 
-    /** The format that fits the most rows (checked on a sample of up to 400 rows). */
+    /** The format that fits the most rows (checked on a sample of up to 400 rows), null if none fits any. */
     private fun pickFormatter(times: List<String>): DateTimeFormatter? {
         val nonEmpty = times.filter { it.isNotEmpty() }
         if (nonEmpty.isEmpty()) return null
         val sample = if (nonEmpty.size <= 400) nonEmpty else List(400) { nonEmpty[it * nonEmpty.size / 400] }
         val twelveHour = sample.any { it.endsWith("M", ignoreCase = true) }
         val candidates = if (twelveHour) TWELVE_HOUR else TWENTY_FOUR_HOUR
-        return candidates.withIndex()
-            .maxWithOrNull(compareBy<IndexedValue<DateTimeFormatter>> { c -> sample.count { parseTime(it, c.value) != null } }
-                .thenByDescending { it.index })
-            ?.takeIf { c -> sample.any { parseTime(it, c.value) != null } }
-            ?.value
+        val fitting = candidates.map { format -> sample.count { parseTime(it, format) != null } }
+        val most = fitting.max()
+        return if (most == 0) null else candidates[fitting.indexOf(most)]   // the first of equals: the earlier format wins
     }
 
     private fun parseTime(text: String, formatter: DateTimeFormatter): LocalDateTime? = try {

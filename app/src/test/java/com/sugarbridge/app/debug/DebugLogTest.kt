@@ -33,6 +33,15 @@ class DebugLogTest {
     }
 
     @Test
+    fun aReportTooLongLosesItsOldestEntries() {
+        val entries = List(100) { LogEntry(Instant.parse("2026-10-11T10:00:00Z").plusSeconds(it * 60L), "sync", "number $it") }
+        val report = DebugLog.format(entries, ZoneOffset.UTC, maxChars = 300)
+        assertTrue("${report.length} characters", report.length in 200..300)
+        assertTrue(report.startsWith("11.10 11:39:00  sync  number 99\n11.10 11:38:00  sync  number 98\n"))
+        assertTrue("whole lines only", report.lines().all { it.matches(Regex("11\\.10 .* {2}sync {2}number \\d+")) })
+    }
+
+    @Test
     fun linesOlderThanTheKeptDaysGo() {
         val lines = listOf("1000\tsync\told", "2000\tsync\tkept", "broken line", "3000\terror\tnew")
         assertEquals(listOf("2000\tsync\tkept", "3000\terror\tnew"), DebugLog.keepSince(lines, 2000))

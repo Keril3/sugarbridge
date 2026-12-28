@@ -99,6 +99,41 @@ class AskClockTest {
         assertTrue("$longer", longer.mean < 8)
     }
 
+    /** Late uploads leave a long delay to start from; minute mode then asked every 2, 5 or 10 minutes and never learned. */
+    @Test
+    fun aDelayRememberedFarTooLongIsForgottenAtOnce() {
+        for (remembered in listOf(90L, 300L, 1500L)) {
+            val after = aimed(Cloud(base, 600) { 25.0 }, 600, AskClock(remembered))
+            assertTrue("from $remembered s: $after", after.asksPerMinute > 0.95)
+            assertTrue("from $remembered s: $after", after.mean < 12)
+        }
+    }
+
+    /** By a clock that runs behind, each reading is there before its time: the asks came later and later by as much. */
+    @Test
+    fun aPhoneWhoseClockRunsBehindAsksEveryMinuteToo() {
+        for (behind in listOf(60, 300, 3600)) {
+            val after = aimed(Cloud(base, 600) { 25.0 - behind }, 600)
+            assertTrue("$behind s behind: $after", after.asksPerMinute > 0.95)
+            assertTrue("$behind s behind: $after", after.mean < 12)
+        }
+    }
+
+    @Test
+    fun noWaitIsMuchLongerThanTheInterval() {
+        val random = Random(5)
+        for (every in listOf(60_000L, 120_000L, 300_000L, 600_000L)) {
+            val clock = AskClock(random.nextLong(-600, 2000))
+            var t = base
+            repeat(3_000) {
+                // whatever LibreLinkUp's newest reading is: hours old, just taken, from a clock an hour ahead
+                val wait = clock.next(t, t.plusSeconds(random.nextLong(-7200, 3600)), every)
+                assertTrue("$wait ms with an interval of $every", wait in 1_000L..every + 31_000L)
+                t = t.plusMillis(wait + random.nextLong(0, 5_000))
+            }
+        }
+    }
+
     @Test
     fun readingsUploadedSeveralAtOnceKeepTheRhythmOfAMinute() {
         // a sleeping phone lets LibreLink upload only every 5 minutes: nothing to aim at, no second asks

@@ -1,5 +1,8 @@
 package com.sugarbridge.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Parcel
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasClickAction
@@ -20,6 +23,9 @@ import com.sugarbridge.app.MainActivity
 import com.sugarbridge.app.MainViewModel
 import com.sugarbridge.app.R
 import com.sugarbridge.app.debug.DebugLog
+import com.sugarbridge.app.debug.LogEntry
+import com.sugarbridge.app.debug.sendIntent
+import com.sugarbridge.app.debug.sharedLog
 import com.sugarbridge.app.glucose.Reading
 import com.sugarbridge.app.libre.Account
 import com.sugarbridge.app.libre.AccountStore
@@ -34,6 +40,7 @@ import com.sugarbridge.app.withoutUpdateOffers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +98,33 @@ class DeveloperLogTest {
     /** A choice of the log window, not the same words on an entry. */
     private fun choose(label: String) =
         compose.onAllNodesWithText(label).filterToOne(hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+
+    /** With minute mode a day is 200 to 300 kilobytes. The log was cut to 2000 lines at 400, whatever days were chosen. */
+    @Test
+    fun aLargeLogKeepsAllItsDays() {
+        val now = System.currentTimeMillis()
+        val minutes = 3 * 24 * 60 - 1
+        File(context.filesDir, "events.log").writeText((minutes downTo 1).joinToString("") { "${now - it * 60_000L}\tsync\t$entry\n" })
+        DebugLog.add(context, "sync", "one more")
+        assertEquals(minutes + 1, DebugLog.read(context).size)
+    }
+
+    /** Android passes a megabyte at most from app to app, and days of the log are more: "Share" hands it over as a file. */
+    @Test
+    fun aLargeLogIsSharedAsAFile() {
+        val now = Instant.now()
+        val send = sendIntent(context, emptyList(), List(20_000) { LogEntry(now.minusSeconds(20_000L - it), "sync", entry) })
+        val file = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+        val text = context.contentResolver.openInputStream(file)!!.use { it.reader().readText() }
+        assertEquals(20_000, text.lines().count { it.contains(entry) })
+        val parcel = Parcel.obtain()
+        send.writeToParcel(parcel, 0)
+        assertTrue("${parcel.dataSize()} bytes", parcel.dataSize() < 10_000)
+        parcel.recycle()
+
+        DebugLog.clear(context)
+        assertFalse("cleared, but the copy made for sharing stayed", sharedLog(context).exists())
+    }
 
     @Test
     fun theLogKeepsItsDaysAndFiltersByKind() {

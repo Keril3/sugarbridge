@@ -20,6 +20,7 @@ import com.sugarbridge.app.MainActivity
 import com.sugarbridge.app.R
 import com.sugarbridge.app.settings.AppSettings
 import com.sugarbridge.app.settings.SettingsStore
+import com.sugarbridge.app.sync.NOTIFICATION_ACCENT
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -75,7 +76,7 @@ object UpdateOffer {
             .setContentText(context.getString(R.string.notif_update_text))
             .setContentIntent(open(ACTION_OFFER, 10))
             .addAction(Notification.Action.Builder(null, context.getString(R.string.update_install), open(ACTION_INSTALL, 11)).build())
-            .setColor(0xFFF06FA4.toInt())
+            .setColor(NOTIFICATION_ACCENT)
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
