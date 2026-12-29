@@ -2,7 +2,7 @@
 
 Newest version first. A version's section becomes the release notes on GitHub.
 
-## 1.16.1 — 2026-12-28
+## 1.16.1 — 2026-12-29
 
 A review of the whole code: glucose that stood still or came late, and a history that could be lost.
 
