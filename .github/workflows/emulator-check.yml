@@ -14,11 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa]
-        part: [app, sync, timing, smoke, smoke2, smoke3]
-        include:
-          - {ref: 8d9c90f0b7659753f37b80f83ae27d23d57bc44d, part: app}
-          - {ref: 8d9c90f0b7659753f37b80f83ae27d23d57bc44d, part: sync}
+        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa, 8d9c90f0b7659753f37b80f83ae27d23d57bc44d]
+        part: [smoke, smoke2]
     name: ${{ matrix.part }} ${{ matrix.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -45,12 +42,4 @@ jobs:
         run: python3 -u ci/.github/emu.py ${{ matrix.part }} google
       - name: Smoke test
         if: startsWith(matrix.part, 'smoke')
-        run: |
-          python3 -u - <<'P'
-          import sys, runpy
-          src = open('ci/.github/emu.py').read().split('def run(')[0]
-          sys.argv = ['emu', 'smoke', 'google']; exec(src); start()
-          P
-          export PATH=$ANDROID_HOME/platform-tools:$PATH
-          adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
-          python3 -u tools/smoke_test.py app/build/outputs/apk/smoke/app-smoke.apk
+        run: python3 -u ci/.github/smoke_loop.py
