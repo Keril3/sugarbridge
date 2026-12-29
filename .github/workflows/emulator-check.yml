@@ -14,9 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [main, timing, smoke]
-        ref: [4f3253856f8a85319a5956266b27f4ead2aa90ce]
-        setup: [plain, google]
+        setup: [google]
+        ref: [8d9c90f0b7659753f37b80f83ae27d23d57bc44d]
+        part: [main, timing, smoke, smoke2]
+        include:
+          - {setup: google, ref: 4f3253856f8a85319a5956266b27f4ead2aa90ce, part: smoke}
+          - {setup: google, ref: 4f3253856f8a85319a5956266b27f4ead2aa90ce, part: smoke2}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -56,7 +59,7 @@ jobs:
           adb shell wm size; adb shell getprop ro.build.version.release
       - name: Device tests
         id: tests
-        if: success() && matrix.part != 'smoke'
+        if: success() && !startsWith(matrix.part, 'smoke')
         continue-on-error: true
         run: |
           A=-Pandroid.testInstrumentationRunnerArguments
@@ -64,7 +67,7 @@ jobs:
           if [ "${{ matrix.part }}" = main ]; then ./gradlew connectedDebugAndroidTest "$A.notClass=com.sugarbridge.app.sync.LatencyTest,com.sugarbridge.app.sync.BatteryTest"
           else ./gradlew connectedDebugAndroidTest "$A.class=com.sugarbridge.app.sync.LatencyTest,com.sugarbridge.app.sync.BatteryTest"; fi
       - name: Device test results
-        if: always() && matrix.part != 'smoke'
+        if: always() && !startsWith(matrix.part, 'smoke')
         run: |
           tail -4 alive.txt; tail -15 emulator.log; echo '--- last of the log'; tail -40 logcat.txt | cut -c1-250; sudo dmesg | grep -iE 'oom|killed|segfault' | tail -5 || true
           python3 - <<'P'
@@ -84,7 +87,7 @@ jobs:
           print('::notice title=device tests::' + text.replace('%', '%25').replace('\n', '%0A'))
           P
       - name: Smoke test
-        if: success() && matrix.part == 'smoke'
+        if: success() && startsWith(matrix.part, 'smoke')
         run: |
           adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
           set +e
