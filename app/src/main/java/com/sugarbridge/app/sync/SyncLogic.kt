@@ -151,8 +151,10 @@ class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
         if (offsetSeconds - age > TOO_LONG_S) offsetSeconds = age
         offsetSeconds = offsetSeconds.coerceAtMost(MAX_OFFSET_S)
         secondTry = false
-        // the first reading expected no sooner than half a minute before the interval is up: the asks keep its pace
-        val earliest = askedAt.plusMillis(everyMs - READING_MS / 2)
+        // the first reading expected no sooner than half a minute before the interval is up: the asks keep its pace. The
+        // first ask wasn't aimed at anything, and the next reading may follow it by seconds: it isn't left out
+        val early = if (aim == null) READING_MS - FIRST_GAP_MS else READING_MS / 2
+        val earliest = askedAt.plusMillis(everyMs - early)
         val first = latest.plusMillis(READING_MS).plusSeconds(offsetSeconds)
         val behind = Duration.between(first, earliest).toMillis()
         val readings = if (behind > 0) (behind + READING_MS - 1) / READING_MS else 0
@@ -174,6 +176,7 @@ class AskClock(initialOffsetSeconds: Long = DEFAULT_OFFSET_S) {
         const val DEFAULT_OFFSET_S = 30L
         const val RETRY_MS = 15_000L
         private const val READING_MS = 60_000L     // a Libre sensor reads every minute
+        private const val FIRST_GAP_MS = 10_000L   // between the first ask and the one after it, at a minute's interval
         private const val TOLERANCE_MS = 5_000L    // the sensor's clock and its readings' times aren't exact
         private const val EARLIER_S = 1L
         private const val LATER_S = 8L

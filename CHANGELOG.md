@@ -11,6 +11,8 @@ Glucose:
 - Fixed: minute mode could settle on asking LibreLinkUp only every 2 to 10 minutes. It happened after LibreLink had
   uploaded late for a while, and on phones whose clock runs a minute or more behind. It now keeps the interval from
   Settings.
+- The first reading after minute mode starts is no longer left out: started in the first 20 seconds of a minute, it
+  waited up to a minute and a half for the one after it.
 - Fixed: a notification swiped away came back when the app was opened, and then stood still at the value from before
   the swipe. Opening the app no longer brings it back, and whatever does, from then on it follows the glucose.
 - A value more than ten minutes old leaves the status bar, where nothing told it from the glucose now. Tenshi-chan
@@ -58,7 +60,7 @@ For developers:
   longer be lost when a wait for it is cancelled.
 - The account is decrypted while the first screen is being built, and the questions to Android's services on every
   return to the app are off the main thread. Thinning a history of years for the chart takes a third of the time.
-- 174 unit tests. New device tests: an export that starts the app, a notification that comes back after a swipe, an old
+- 175 unit tests. New device tests: an export that starts the app, a notification that comes back after a swipe, an old
   reading in the status bar, a sign-out during a sync, "Stop" on a message left behind, minute mode's watch, a log of
   several days and sharing it.
 

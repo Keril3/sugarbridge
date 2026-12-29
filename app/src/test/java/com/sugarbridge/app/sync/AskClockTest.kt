@@ -119,6 +119,25 @@ class AskClockTest {
         }
     }
 
+    /** Started up to 20 s into a minute, minute mode took the reading coming next for too soon and waited for the one after. */
+    @Test
+    fun wheneverMinuteModeStartsNoReadingIsLeftOut() {
+        val minute = Instant.parse("2026-11-18T12:00:00Z")
+        for (second in 0L..59L) {
+            val clock = AskClock()
+            val start = minute.plusSeconds(second)
+            val seen = HashSet<Instant>()
+            var t = start
+            while (t.isBefore(start.plusSeconds(300))) {
+                val newest = Instant.ofEpochSecond((t.epochSecond - 20) / 60 * 60)   // a reading a minute, there 20 s later
+                seen += newest
+                t = t.plusMillis(clock.next(t, newest, 60_000))
+            }
+            val due = (0L..4L).map { minute.plusSeconds(it * 60) }.filter { it.plusSeconds(20) > start }
+            assertTrue("started at second $second, missing: ${due - seen}", seen.containsAll(due))
+        }
+    }
+
     @Test
     fun noWaitIsMuchLongerThanTheInterval() {
         val random = Random(5)
