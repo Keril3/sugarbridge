@@ -45,7 +45,7 @@ for f in glob.glob('app/src/androidTest/java/**/*.kt', recursive=True):
     src = open(f).read(); cls = re.search(r'^class (\w+)', src, re.M); pk = re.search(r'^package (\S+)', src, re.M).group(1)
     ms = re.findall(r'@Test\b[^\n]*\n(?:\s*@[^\n]*\n)*\s*fun (\w+)', src)
     if ms and cls: tests[pk + '.' + cls.group(1)] = ms
-groups = {'timing': ['LatencyTest', 'BatteryTest'], 'sync': ['SyncEndToEndTest']}
+groups = {'data': ['HistoryRestoreTest', 'HealthConnectTest', 'LocalSourcesTest'], 'web': ['LibreViewDownloadTest', 'PrivacyTest', 'LanguageSwitchTest'], 'ui': ['ScreenshotTest', 'StatusBarCardTest', 'XpMeterTest', 'DeveloperLogTest', 'StatusIconTest'], 'misc': ['IntentSafetyTest', 'UpdateOfferTest', 'UpdaterTest']}
 named = sum(groups.values(), [])
 mine = {c: m for c, m in tests.items() if (c.split('.')[-1] in groups[part] if part in groups else c.split('.')[-1] not in named)}
 start(); results = {}; deaths = []
@@ -56,8 +56,8 @@ for c, ms in sorted(mine.items()):
         if f'{short}#{m}' in got: continue
         for attempt in (1, 2):
             if not alive(): start()
-            r = run(f'{c}#{m}', 700)
-            if f'{short}#{m}' in r: got.update(r); break
+            r = run(f'{c}#{m}', 300)
+            if f'{short}#{m}' in r: got.update(r); print(time.strftime('%T'), short, m, r[f'{short}#{m}'][0], flush=True); break
             deaths.append(f'{short}#{m} attempt {attempt}: no result, emulator {"alive" if alive() else "DEAD"}')
             print(deaths[-1], flush=True)
         else: got[f'{short}#{m}'] = (-99, 'no result in two attempts')

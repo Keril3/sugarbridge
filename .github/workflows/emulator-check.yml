@@ -10,12 +10,12 @@ permissions:
 jobs:
   device:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
-        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa]
-        part: [smoke, smoke2]
+        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa, 8d9c90f0b7659753f37b80f83ae27d23d57bc44d]
+        part: [data, web, ui, misc]
     name: ${{ matrix.part }} ${{ matrix.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
