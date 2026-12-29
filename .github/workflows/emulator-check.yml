@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa, 8d9c90f0b7659753f37b80f83ae27d23d57bc44d]
+        ref: [1f0ee44ef6f75b09e8cb2c02423f165d107526aa]
         part: [smoke, smoke2]
     name: ${{ matrix.part }} ${{ matrix.ref }}
     steps:

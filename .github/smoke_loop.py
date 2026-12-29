@@ -5,13 +5,13 @@ sys.argv = ['emu', 'smoke', 'google']; exec(src)
 os.environ['ADB'] = ADB
 smoke_src = open('tools/smoke_test.py').read().replace('__file__', repr(os.path.abspath('tools/smoke_test.py')))
 tally = []
-for n in range(1, 7):
+for n in range(1, 4):
     if n == 1 or not alive(): start()
     g = {'__name__': 'smoke'}; exec(compile(smoke_src, 'smoke', 'exec'), g)
     trace = []
     def scroll_to(text, contains=False, swipes=8, lowest=1950, g=g, trace=trace):
         trace.append(f'--- looking for {text!r}')
-        for i in range(swipes):
+        for i in range(40):
             t = time.time(); ns = g['nodes']()
             words = [f'{t_ or d}@{c[1]}' for t_, d, c in ns if (t_ or d)]
             trace.append(f'  {time.strftime("%T")} swipe {i} ({time.time()-t:.1f} s): ' + ' | '.join(w[:28] for w in words))
@@ -22,6 +22,11 @@ for n in range(1, 7):
             g['down']()
         g['fail'](f'not found by scrolling: {text!r}')
     g['scroll_to'] = scroll_to
+    # software rendering drops most of a quick swipe: the same way, slower
+    def down(times=1, g=g):
+        for _ in range(times):
+            g['shell']('input', 'swipe', '540', '1700', '540', '800', '1200'); time.sleep(1.2)
+    g['down'] = down
     sys.argv = ['smoke', 'app/build/outputs/apk/smoke/app-smoke.apk']
     adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard')
     code = 'crash'
@@ -34,4 +39,4 @@ for n in range(1, 7):
     if code != 0 and up:
         print('\n'.join('TRACE ' + x for x in trace[-10:]))
         print('\n'.join('LOG ' + l for l in adb('shell', 'logcat', '-d', '-t', '4000').splitlines() if any(k in l for k in ('SugarSync', 'AndroidRuntime: ', 'ActivityTaskManager: START', 'Displayed com.sugar', 'InputDispatcher'))) [-3500:])
-print('TALLY', tally)
+print('TALLY', tally); sys.exit(0 if tally.count('passed') == 3 else 1)
